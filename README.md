@@ -26,11 +26,15 @@ Press Control–Option–Command–M from another app to focus the search field 
 
 To verify, leave a text editor in front, focus the panel, check the track, artist, state and button names with VoiceOver, then collapse, move and expand it. Press Escape and confirm typing reaches the editor. Repeat with Reduce Motion and Increase Contrast enabled.
 
+## Navigation
+
+Home, Library and Search focus the connected tab selected by the app. A connected tab without a track is also reusable. The app asks Edge to open a URL only when there is no recent bridge connection. The extension tries in-page navigation first and falls back to loading the URL in that same tab if the site ignores the request. A full page load may interrupt playback.
+
 ## How it works
 
 The Edge extension reads the player bar on `music.youtube.com` and exchanges track information and controls with the app over `127.0.0.1:43827`. The app loads available artwork from YouTube's image hosts. Edge handles playback.
 
-Opening Home, Library or Search leaves playback alone. Starting a track in another connected tab pauses earlier playback across Edge windows in the same profile. The bridge uses site access to find YouTube Music tabs and session storage to remember which playback started last. Run `node Tests/playback.mjs` on macOS with Node 22+ and Edge to exercise the handoff using simulated media in an isolated profile.
+Starting a track in another connected tab pauses earlier playback across Edge windows in the same profile. The bridge uses site access to find YouTube Music tabs and session storage to remember which playback started last. Run `node Tests/playback.mjs` on macOS with Node 22+ and Edge to exercise the handoff using simulated media in an isolated profile.
 
 To check desktop selection and control routing without starting the app, run:
 
