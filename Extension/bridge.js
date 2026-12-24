@@ -8,10 +8,13 @@ async function claimPlayback(tabId, startedAt) {
       (startedAt === playbackOwner.startedAt && tabId < playbackOwner.tabId))) return false;
 
   await chrome.storage.session.set({ playbackOwner: { tabId, startedAt } });
-  if (playbackOwner && playbackOwner.tabId !== tabId) {
-    // A closed or discarded tab has no receiver. A live tab can also catch up on its next report.
-    void chrome.tabs.sendMessage(playbackOwner.tabId, { type: "pauseForNewPlayback", startedAt })
-      .catch(() => {});
+  // The stored owner can be missing or a previous pause may have been lost.
+  // Only fan out on a new start, never on the periodic status reports.
+  const tabs = await chrome.tabs.query({ url: "https://music.youtube.com/*" });
+  for (const tab of tabs) {
+    if (tab.id === tabId || !Number.isInteger(tab.id)) continue;
+    void chrome.tabs.sendMessage(tab.id, { type: "pauseForNewPlayback", startedAt })
+      .catch(() => {}); // The tab may be loading, discarded or already closed.
   }
   return true;
 }
@@ -22,15 +25,18 @@ function isPlayerTab(sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message.type !== "player" || !isPlayerTab(sender)) return;
+  if (!isPlayerTab(sender) || !["player", "claim"].includes(message.type)) return;
   const tabId = sender.tab.id;
   const startedAt = message.startedAt;
   if (message.playing === true && Number.isFinite(startedAt)) {
     const claim = ownership.then(() => claimPlayback(tabId, startedAt));
     ownership = claim.catch(() => {});
-    claim.then(allowed => allowed ? forwardState(message, tabId) : "pause")
+    claim.then(allowed => {
+      if (!allowed) return "pause";
+      return message.type === "player" ? forwardState(message, tabId) : "";
+    })
       .then(reply, () => reply(""));
-  } else {
+  } else if (message.type === "player") {
     forwardState(message, tabId).then(reply, () => reply(""));
   }
   return true;
@@ -43,6 +49,7 @@ function forwardState(message, tabId) {
     artist: String(message.artist).slice(0, 200),
     artwork: String(message.artwork || "").slice(0, 2000),
     playing: String(message.playing),
+    startedAt: String(message.startedAt ?? 0),
     canToggle: String(message.canToggle),
     canNext: String(message.canNext),
     canPrevious: String(message.canPrevious)

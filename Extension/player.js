@@ -4,15 +4,26 @@ let playingMedia;
 let startedAt;
 
 function currentMedia() {
-  return document.querySelector("video.html5-main-video, audio");
+  const candidates = document.querySelectorAll("video.html5-main-video, audio");
+  return Array.from(candidates).find(media => !media.paused && !media.ended)
+    || document.querySelector("video.html5-main-video") || candidates[0];
 }
 
 function observePlayback(event) {
-  const media = currentMedia();
-  if (event.target !== media) return;
+  const media = event.target;
+  if (!media.matches?.("video.html5-main-video, audio")) return;
   if (event.type === "play") {
+    if (media.paused || media.ended) return;
     playingMedia = media;
     startedAt = performance.timeOrigin + performance.now();
+    // A slow desktop request must not delay a handoff.
+    if (busy) {
+      const start = startedAt;
+      chrome.runtime.sendMessage({ type: "claim", playing: true, startedAt: start })
+        .then(reply => {
+          if (reply === "pause" && startedAt === start) media.pause();
+        }).catch(() => {});
+    }
   } else if (playingMedia === media) {
     playingMedia = undefined;
     startedAt = undefined;
@@ -22,8 +33,10 @@ function observePlayback(event) {
 
 chrome.runtime.onMessage.addListener(message => {
   if (message.type !== "pauseForNewPlayback") return;
-  const media = currentMedia();
-  if (media && playingMedia === media && startedAt <= message.startedAt) media.pause();
+  if (startedAt > message.startedAt) return;
+  for (const media of document.querySelectorAll("video.html5-main-video, audio")) {
+    if (!media.paused && !media.ended) media.pause();
+  }
 });
 
 async function syncPlayer() {
@@ -59,7 +72,8 @@ async function syncPlayer() {
       canNext: Boolean(next && !next.disabled && title),
       canPrevious: Boolean(previous && !previous.disabled && title)
     });
-    if (command === "pause" && playing && playingMedia === media && startedAt === reportedStart) media.pause();
+    if (startedAt !== reportedStart || media !== currentMedia()) return;
+    if (command === "pause" && playing) media.pause();
     if (command === "toggle" && media && title) {
       if (media.paused) await media.play();
       else media.pause();

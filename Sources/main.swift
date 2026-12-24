@@ -9,6 +9,7 @@ struct Track {
     let artist: String
     let artwork: URL?
     let playing: Bool
+    let startedAt: Double
     let canToggle: Bool
     let canNext: Bool
     let canPrevious: Bool
@@ -59,8 +60,13 @@ final class Player: ObservableObject {
 
     private func refresh() {
         tabs = tabs.filter { Date().timeIntervalSince($0.value.seen) < 6 }
-        if let newestPlaying = tabs.filter({ $0.value.playing }).max(by: { $0.value.seen < $1.value.seen }),
-           selected.flatMap({ tabs[$0]?.playing }) != true {
+        // A background tab can report its old state after the new track has started.
+        if let newestPlaying = tabs.filter({ $0.value.playing }).max(by: {
+            if $0.value.startedAt == $1.value.startedAt {
+                return (Int($0.key) ?? 0) < (Int($1.key) ?? 0)
+            }
+            return $0.value.startedAt < $1.value.startedAt
+        }) {
             selected = newestPlaying.key
         } else if selected.flatMap({ tabs[$0] }) == nil {
             selected = tabs.max(by: { $0.value.seen < $1.value.seen })?.key
@@ -117,13 +123,16 @@ final class Player: ObservableObject {
         if let title = values["title"], !title.isEmpty {
             tabs[tab] = Track(title: title, artist: values["artist"] ?? "",
                               artwork: artworkURL(values["artwork"]),
-                              playing: values["playing"] == "true", canToggle: values["canToggle"] == "true",
+                              playing: values["playing"] == "true",
+                              startedAt: Double(values["startedAt"] ?? "") ?? 0,
+                              canToggle: values["canToggle"] == "true",
                               canNext: values["canNext"] == "true", canPrevious: values["canPrevious"] == "true")
         } else {
             tabs[tab] = nil
         }
         refresh()
         if let pending = command, pending.tab == tab {
+            guard selected == tab else { command = nil; return ("200 OK", "") }
             command = nil
             if Date().timeIntervalSince(pending.sent) < 5 { return ("200 OK", pending.action) }
         }

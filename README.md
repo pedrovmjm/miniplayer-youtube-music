@@ -18,11 +18,13 @@ You need Microsoft Edge and Apple's command-line tools or Xcode with the macOS 2
 2. In Edge, open `edge://extensions`, turn on **Developer mode**, and select **Load unpacked**. Choose `dist/Edge Extension`.
 3. Open `dist/Miniplayer.app` in Finder. Open or reload YouTube Music in Edge and select a track there.
 
-Keep the extension directory in place. Each build pairs the app and extension using a fresh local key. When rebuilding, load the new extension alongside the new app. Run `./build.sh ./dist-new` to keep a previous build. Quit any existing copy before launching the new one, since both listen on the same local port.
+Keep the extension directory in place. Each build pairs the app and extension using a fresh local key. When rebuilding, remove the old bridge in Edge, load the new extension and reload **every** open YouTube Music tab. Older tabs can keep running the previous script until reloaded. Run `./build.sh ./dist-new` to keep a previous build. Quit any existing copy before launching the new one, since both listen on the same local port.
 
 ## How it works
 
 The Edge extension reads the player bar on `music.youtube.com` and exchanges track information and controls with the app over `127.0.0.1:43827`. The app loads available artwork from YouTube's image hosts. Edge handles playback.
+
+Opening Home, Library or Search leaves playback alone. Starting a track in another connected tab pauses earlier playback across Edge windows in the same profile. The bridge uses site access to find YouTube Music tabs and session storage to remember which playback started last. Run `node Tests/playback.mjs` on macOS with Node 22+ and Edge to exercise the handoff using simulated media in an isolated profile.
 
 This is an experimental, unofficial project. Changes to the YouTube Music website can break the extension. See GitHub Issues for known problems and planned features.
 
