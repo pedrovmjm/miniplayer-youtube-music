@@ -31,7 +31,52 @@ function observePlayback(event) {
   void syncPlayer();
 }
 
+function navigateMusic(address) {
+  const url = new URL(address);
+  if (url.origin !== location.origin) return;
+  const path = url.pathname;
+  const query = url.searchParams.get("q");
+  const id = url.searchParams.get("v");
+  const matches = () => {
+    const current = new URL(location.href);
+    if (path === "/search") return current.pathname === path && current.searchParams.get("q") === query;
+    if (path === "/watch") return current.pathname === path && current.searchParams.get("v") === id;
+    return current.pathname === path;
+  };
+  const request = ++navigationNumber;
+  const before = location.href;
+  if (matches() && path !== "/watch") return;
+
+  // Prefer the site's own router so browsing does not tear down the player.
+  const link = Array.from(document.querySelectorAll("ytmusic-guide-entry-renderer a, ytmusic-player-bar a"))
+    .find(anchor => anchor.href === url.href && (!anchor.target || anchor.target === "_self"));
+  if (link) link.click();
+  else {
+    let endpoint;
+    if (path === "/search" && query) endpoint = { searchEndpoint: { query } };
+    else if (path === "/watch" && id) endpoint = { watchEndpoint: { videoId: id } };
+    else if (path === "/") endpoint = { browseEndpoint: { browseId: "FEmusic_home" } };
+    else if (path === "/library") endpoint = { browseEndpoint: { browseId: "FEmusic_library_landing" } };
+    else if (path.startsWith("/browse/")) endpoint = { browseEndpoint: { browseId: path.slice(8) } };
+    else return;
+    const app = document.querySelector("ytmusic-app") || document.body;
+    app.dispatchEvent(new CustomEvent("yt-navigate", {
+      bubbles: true, composed: true, cancelable: true, detail: { endpoint }
+    }));
+  }
+
+  // Older site versions may ignore the event. Never open another tab.
+  setTimeout(() => {
+    if (request === navigationNumber && location.href === before && !matches()) location.assign(url.href);
+  }, 1600);
+}
+
+let navigationNumber = 0;
 chrome.runtime.onMessage.addListener(message => {
+  if (message.type === "navigateMusic") {
+    navigateMusic(message.url);
+    return;
+  }
   if (message.type !== "pauseForNewPlayback") return;
   if (startedAt > message.startedAt) return;
   for (const media of document.querySelectorAll("video.html5-main-video, audio")) {

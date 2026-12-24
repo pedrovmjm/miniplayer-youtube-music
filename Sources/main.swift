@@ -30,6 +30,8 @@ final class Player: ObservableObject {
     @Published var navigationError = false
     private var tabs: [String: Track] = [:]
     private var selected: String?
+    private var connected: [String: Date] = [:]
+    private var navigation: (tab: String, url: URL, sent: Date)?
     private var command: (tab: String, action: String, sent: Date)?
     private var listener: NWListener?
     private var timer: Timer?
@@ -58,7 +60,20 @@ final class Player: ObservableObject {
         command = (selected, action, Date())
     }
 
+    // A connected Home page may have no title or media yet.
+    func navigate(_ url: URL) -> Bool {
+        refresh()
+        guard let target = selected ?? connected.max(by: { $0.value < $1.value })?.key else { return false }
+        navigation = (target, url, Date())
+        return true
+    }
+
     private func refresh() {
+        connected = connected.filter { Date().timeIntervalSince($0.value) < 6 }
+        if let pending = navigation, Date().timeIntervalSince(pending.sent) >= 5 {
+            navigation = nil
+            navigationError = true
+        }
         tabs = tabs.filter { Date().timeIntervalSince($0.value.seen) < 6 }
         // A background tab can report its old state after the new track has started.
         if let newestPlaying = tabs.filter({ $0.value.playing }).max(by: {
@@ -120,6 +135,7 @@ final class Player: ObservableObject {
         var values: [String: String] = [:]
         for item in url.queryItems ?? [] { values[item.name] = item.value }
         guard let tab = values["tab"], Int(tab) != nil else { return ("400 Bad Request", "") }
+        connected[tab] = Date()
         if let title = values["title"], !title.isEmpty {
             tabs[tab] = Track(title: title, artist: values["artist"] ?? "",
                               artwork: artworkURL(values["artwork"]),
@@ -131,6 +147,13 @@ final class Player: ObservableObject {
             tabs[tab] = nil
         }
         refresh()
+        if let pending = navigation {
+            // Any heartbeat can wake the worker. Route to the selected tab, even
+            // when that tab's background timer is throttled by Edge.
+            navigation = nil
+            let target = selected ?? pending.tab
+            return ("200 OK", "navigate:" + target + ":" + pending.url.absoluteString)
+        }
         if let pending = command, pending.tab == tab {
             guard selected == tab else { command = nil; return ("200 OK", "") }
             command = nil
@@ -261,8 +284,9 @@ struct PlayerView: View {
         destination.host = "music.youtube.com"
         destination.path = path
         if let search { destination.queryItems = [URLQueryItem(name: "q", value: search)] }
-        guard let url = destination.url,
-              let edge = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.edgemac")
+        guard let url = destination.url else { player.navigationError = true; return }
+        if player.navigate(url) { return }
+        guard let edge = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.edgemac")
         else { player.navigationError = true; return }
         NSWorkspace.shared.open([url], withApplicationAt: edge, configuration: .init()) { _, error in
             if error != nil { DispatchQueue.main.async { player.navigationError = true } }

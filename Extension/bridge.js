@@ -42,6 +42,32 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   return true;
 });
 
+// Navigation is independent of the tab that happened to poll the app.
+async function routeCommand(command) {
+  if (!command.startsWith("navigate:")) return command;
+  const match = /^navigate:([0-9]+):(.+)$/.exec(command);
+  if (!match) return "";
+  const url = new URL(match[2]);
+  if (url.origin !== "https://music.youtube.com" ||
+      !/^\/(?:search|library|watch|browse\/[A-Za-z0-9_-]+)?$/.test(url.pathname)) return "";
+
+  const tabs = await chrome.tabs.query({ url: "https://music.youtube.com/*" });
+  const target = tabs.find(tab => tab.id === Number(match[1]));
+  if (!target) return "";
+  await chrome.tabs.update(target.id, { active: true });
+  await chrome.windows.update(target.windowId, { focused: true }).catch(() => {});
+  try {
+    await chrome.tabs.sendMessage(target.id, { type: "navigateMusic", url: url.href }, { frameId: 0 });
+  } catch {
+    // A reloading tab may not yet have a listener. Keep the same tab ID.
+    const current = await chrome.tabs.get(target.id);
+    if (current.url && new URL(current.url).origin === url.origin) {
+      await chrome.tabs.update(target.id, { url: url.href });
+    }
+  }
+  return "";
+}
+
 function forwardState(message, tabId) {
   const params = new URLSearchParams({
     tab: String(tabId),
@@ -58,5 +84,5 @@ function forwardState(message, tabId) {
     headers: {"X-Music-Bridge": BRIDGE_TOKEN},
     cache: "no-store",
     signal: AbortSignal.timeout(1500)
-  }).then(response => response.ok ? response.text() : "");
+  }).then(response => response.ok ? response.text() : "").then(routeCommand);
 }
