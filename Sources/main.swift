@@ -106,7 +106,7 @@ final class Player: ObservableObject {
         return url
     }
 
-    private func handle(_ header: String) -> (status: String, body: String) {
+    func handle(_ header: String) -> (status: String, body: String) {
         let lines = header.components(separatedBy: "\r\n")
         guard lines.dropFirst().contains(where: { line in
             let fields = line.split(separator: ":", maxSplits: 1)
@@ -483,7 +483,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+#if PLAYBACK_TESTS
+runPlaybackTests()
+#else
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()
+#endif

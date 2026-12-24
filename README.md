@@ -26,6 +26,14 @@ The Edge extension reads the player bar on `music.youtube.com` and exchanges tra
 
 Opening Home, Library or Search leaves playback alone. Starting a track in another connected tab pauses earlier playback across Edge windows in the same profile. The bridge uses site access to find YouTube Music tabs and session storage to remember which playback started last. Run `node Tests/playback.mjs` on macOS with Node 22+ and Edge to exercise the handoff using simulated media in an isolated profile.
 
+To check desktop selection and control routing without starting the app, run:
+
+```sh
+testdir=$(mktemp -d)
+swiftc -D PLAYBACK_TESTS Sources/main.swift Tests/Selection.swift -o "$testdir/selection"
+"$testdir/selection"
+```
+
 This is an experimental, unofficial project. Changes to the YouTube Music website can break the extension. See GitHub Issues for known problems and planned features.
 
 ## License

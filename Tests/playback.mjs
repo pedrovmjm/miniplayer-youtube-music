@@ -128,6 +128,18 @@ try {
   await until(async () => await b(state) === "Paused");
   assert.equal(await a(state), "Playing");
   process.stdout.write("PASS: restarting A pauses B and leaves A playing.\n");
+  const c = await tab(port, "C");
+  await until(async () => await c("document.title") === "C");
+  await c(start);
+  await until(async () => await a(state) === "Paused");
+  assert.equal(await b(state), "Paused");
+  assert.equal(await c(state), "Playing");
+  await a(start);
+  await until(async () => await c(state) === "Paused");
+  // Let the original delayed response and another status poll arrive.
+  await delay(5000);
+  assert.deepEqual(await Promise.all([a(state), b(state), c(state)]), ["Playing", "Paused", "Paused"]);
+  process.stdout.write("PASS: only the last of three tabs plays after the delayed reply and polling.\n");
 } finally {
   for (const ws of sockets) ws.close();
   const exited = new Promise(resolve => edge.once("exit", resolve));
