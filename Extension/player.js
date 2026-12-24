@@ -1,10 +1,46 @@
 let busy = false;
+let pendingSync = false;
+let playingMedia;
+let startedAt;
+
+function currentMedia() {
+  return document.querySelector("video.html5-main-video, audio");
+}
+
+function observePlayback(event) {
+  const media = currentMedia();
+  if (event.target !== media) return;
+  if (event.type === "play") {
+    playingMedia = media;
+    startedAt = performance.timeOrigin + performance.now();
+  } else if (playingMedia === media) {
+    playingMedia = undefined;
+    startedAt = undefined;
+  }
+  void syncPlayer();
+}
+
+chrome.runtime.onMessage.addListener(message => {
+  if (message.type !== "pauseForNewPlayback") return;
+  const media = currentMedia();
+  if (media && playingMedia === media && startedAt <= message.startedAt) media.pause();
+});
+
 async function syncPlayer() {
-  if (busy) return;
+  if (busy) {
+    pendingSync = true;
+    return;
+  }
   busy = true;
   try {
     const bar = document.querySelector("ytmusic-player-bar");
-    const media = document.querySelector("video.html5-main-video, audio");
+    const media = currentMedia();
+    const playing = Boolean(media && !media.paused && !media.ended);
+    if (playing && playingMedia !== media) {
+      playingMedia = media;
+      startedAt = performance.timeOrigin + performance.now();
+    }
+    const reportedStart = startedAt;
     const title = bar?.querySelector(".title")?.textContent.trim();
     const artist = bar?.querySelector(".byline a, .byline")?.textContent.trim();
     const thumbnail = bar?.querySelector(".thumbnail img, yt-img-shadow img, img.image");
@@ -17,11 +53,13 @@ async function syncPlayer() {
       title: title || "",
       artist: artist || "",
       artwork: cover,
-      playing: Boolean(media && !media.paused && !media.ended),
+      playing,
+      startedAt: reportedStart,
       canToggle: Boolean(media && title),
       canNext: Boolean(next && !next.disabled && title),
       canPrevious: Boolean(previous && !previous.disabled && title)
     });
+    if (command === "pause" && playing && playingMedia === media && startedAt === reportedStart) media.pause();
     if (command === "toggle" && media && title) {
       if (media.paused) await media.play();
       else media.pause();
@@ -32,9 +70,12 @@ async function syncPlayer() {
     // The desktop app may be closed or the extension may be reloading.
   } finally {
     busy = false;
+    if (pendingSync) {
+      pendingSync = false;
+      void syncPlayer();
+    }
   }
 }
 setInterval(syncPlayer, 900);
-document.addEventListener("play", syncPlayer, true);
-document.addEventListener("pause", syncPlayer, true);
+for (const event of ["play", "pause", "ended"]) document.addEventListener(event, observePlayback, true);
 syncPlayer();

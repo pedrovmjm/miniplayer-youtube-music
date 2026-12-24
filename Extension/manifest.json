@@ -3,6 +3,7 @@
   "name": "YouTube Music Desktop Bridge",
   "version": "0.1.0",
   "description": "Connects YouTube Music in Edge to the local macOS miniplayer.",
+  "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1:43827/*"],
   "background": {"service_worker": "bridge.js"},
   "content_scripts": [{"matches": ["https://music.youtube.com/*"], "js": ["player.js"]}]
