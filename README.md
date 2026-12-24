@@ -20,6 +20,12 @@ You need Microsoft Edge and Apple's command-line tools or Xcode with the macOS 2
 
 Keep the extension directory in place. Each build pairs the app and extension using a fresh local key. When rebuilding, remove the old bridge in Edge, load the new extension and reload **every** open YouTube Music tab. Older tabs can keep running the previous script until reloaded. Run `./build.sh ./dist-new` to keep a previous build. Quit any existing copy before launching the new one, since both listen on the same local port.
 
+## Keyboard and VoiceOver
+
+Press Control–Option–Command–M from another app to focus the search field or the compact Expand button. Tab and Shift–Tab move between controls. Space activates a focused button and Return submits the search. Collapse and Expand move focus to each other. In compact mode, use Option–Arrow to move the bubble in 24-point steps or use the VoiceOver actions on Expand. Escape returns control to the foreground app.
+
+To verify, leave a text editor in front, focus the panel, check the track, artist, state and button names with VoiceOver, then collapse, move and expand it. Press Escape and confirm typing reaches the editor. Repeat with Reduce Motion and Increase Contrast enabled.
+
 ## How it works
 
 The Edge extension reads the player bar on `music.youtube.com` and exchanges track information and controls with the app over `127.0.0.1:43827`. The app loads available artwork from YouTube's image hosts. Edge handles playback.

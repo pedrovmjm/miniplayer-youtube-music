@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Network
 import SwiftUI
 
@@ -20,6 +21,9 @@ final class Player: ObservableObject {
     @Published var track: Track?
     @Published var problem: String?
     @Published var query = ""
+    @Published var focusRequest = 0
+    var leavePanel: (() -> Void)?
+    var movePanel: ((CGFloat, CGFloat) -> Void)?
     @Published private(set) var collapsed = false
     var resizePanel: ((Bool) -> Void)?
 
@@ -159,6 +163,19 @@ private struct DragSurface: NSViewRepresentable {
 
 struct PlayerView: View {
     @ObservedObject var player: Player
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focus: Target?
+    private enum Target { case expand, collapse, search }
+
+    private var summary: String {
+        guard let track = player.track else { return artist }
+        return [track.title, artist, playing ? "Playing" : "Paused"].joined(separator: ", ")
+    }
+
+    private func focusPanel() {
+        focus = player.collapsed ? .expand : .search
+    }
+
 
     private let accent = Color(red: 1, green: 0.20, blue: 0.32)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -177,6 +194,9 @@ struct PlayerView: View {
         Group {
             if player.collapsed {
                 bubble
+            } else if contrast == .increased {
+                content.background(Color.black, in: shape)
+                    .overlay { shape.strokeBorder(.white, lineWidth: 2).allowsHitTesting(false) }
             } else if #available(macOS 26, *) {
                 content
                     .background(base.opacity(0.82), in: shape)
@@ -186,9 +206,23 @@ struct PlayerView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onChange(of: player.focusRequest) { focusPanel() }
+        .onChange(of: player.collapsed) { focus = player.collapsed ? .expand : .collapse }
+        .onExitCommand {
+            focus = nil
+            player.leavePanel?()
+        }
         .alert("Could not open Edge", isPresented: $player.navigationError) {
             Button("OK", role: .cancel) {}
         }
+    }
+
+    private var expandIcon: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 9, weight: .semibold))
+            .frame(width: 23, height: 23)
+            .background(base.opacity(0.96), in: Circle())
+            .contentShape(Circle())
     }
 
     private var bubble: some View {
@@ -204,19 +238,20 @@ struct PlayerView: View {
             Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1)
         }
         .frame(width: compactPanelSize.width, height: compactPanelSize.height)
-        .accessibilityHidden(true)
-        .overlay { DragSurface() }
+        .overlay { DragSurface().accessibilityHidden(true) }
         .overlay(alignment: .topTrailing) {
-            Button(action: player.toggleCollapsed) {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .frame(width: 23, height: 23)
-                    .background(base.opacity(0.96), in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Expand miniplayer")
-            .help("Expand")
+            Button(action: player.toggleCollapsed) { expandIcon }
+                .buttonStyle(.plain)
+                .focusable()
+                .focused($focus, equals: .expand)
+                .accessibilityLabel("Expand miniplayer")
+                .accessibilityValue(Text(summary))
+                .accessibilityHint("Use Option and the arrow keys to move the bubble.")
+                .accessibilityAction(named: Text("Move left")) { player.movePanel?(-24, 0) }
+                .accessibilityAction(named: Text("Move right")) { player.movePanel?(24, 0) }
+                .accessibilityAction(named: Text("Move up")) { player.movePanel?(0, 24) }
+                .accessibilityAction(named: Text("Move down")) { player.movePanel?(0, -24) }
+                .help("Expand")
         }
     }
 
@@ -280,6 +315,8 @@ struct PlayerView: View {
                 TextField("Search for a song or artist", text: $player.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
+                    .accessibilityLabel("Search YouTube Music for a song, artist or album")
+                    .focused($focus, equals: .search)
                     .onSubmit(search)
                 Button(action: search) {
                     Image(systemName: "magnifyingglass")
@@ -287,12 +324,17 @@ struct PlayerView: View {
                         .frame(width: 24, height: 26)
                 }
                 .buttonStyle(.plain)
+                .focusable()
                 .disabled(searchText.isEmpty)
                 .accessibilityLabel("Search YouTube Music")
             }
             .padding(.horizontal, 10)
             .frame(height: 33)
             .background(.white.opacity(0.08), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(.white.opacity(focus == .search ? 1 : contrast == .increased ? 0.7 : 0),
+                                       lineWidth: 2).allowsHitTesting(false)
+            }
             navigationButton("Home", icon: "house") { openMusic("/") }
             navigationButton("Library", icon: "music.note.list") { openMusic("/library") }
         }
@@ -305,6 +347,7 @@ struct PlayerView: View {
                 .frame(width: 27, height: 32)
         }
         .buttonStyle(.plain)
+        .focusable()
         .help(label)
         .accessibilityLabel(label)
     }
@@ -319,7 +362,7 @@ struct PlayerView: View {
                         .accessibilityHidden(true)
                     Text("YouTube Music")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(contrast == .increased ? Color.white : Color.secondary)
                     Spacer()
                     if player.track != nil { signal }
                 }
@@ -330,7 +373,9 @@ struct PlayerView: View {
                         .frame(width: 25, height: 22)
                 }
                 .buttonStyle(.plain)
+                .focusable()
                 .help("Collapse")
+                .focused($focus, equals: .collapse)
                 .accessibilityLabel("Collapse miniplayer")
             }
             HStack(alignment: .center, spacing: 10) {
@@ -341,10 +386,12 @@ struct PlayerView: View {
                         .lineLimit(2)
                     Text(artist)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(contrast == .increased ? Color.white : Color.secondary)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(summary))
                 controls
             }
             navigation
@@ -384,6 +431,7 @@ struct PlayerView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .focusable()
         .disabled(player.track?.canToggle != true)
         .accessibilityLabel(playing ? "Pause" : "Play")
     }
@@ -396,6 +444,7 @@ struct PlayerView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .focusable()
         .disabled(player.track?.canPrevious != true)
         .accessibilityLabel("Previous track")
     }
@@ -408,6 +457,7 @@ struct PlayerView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .focusable()
         .disabled(player.track?.canNext != true)
         .accessibilityLabel("Next track")
     }
@@ -416,6 +466,21 @@ struct PlayerView: View {
 final class FloatingPlayerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var moveBubble: ((CGFloat, CGFloat) -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .option,
+           let moveBubble {
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: moveBubble(-24, 0); return
+            case kVK_RightArrow: moveBubble(24, 0); return
+            case kVK_UpArrow: moveBubble(0, 24); return
+            case kVK_DownArrow: moveBubble(0, -24); return
+            default: break
+            }
+        }
+        super.sendEvent(event)
+    }
 }
 
 final class PlayerHostingView: NSHostingView<PlayerView> {
@@ -425,6 +490,39 @@ final class PlayerHostingView: NSHostingView<PlayerView> {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let player = Player()
     var window: NSWindow?
+    private var hotKey: EventHotKeyRef?
+    private var hotKeyHandler: EventHandlerRef?
+
+    private func registerShortcut() {
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let installed = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let context, let event else { return OSStatus(eventNotHandledErr) }
+            var key = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                           EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &key)
+            guard status == noErr, key.signature == 0x594D504C, key.id == 1 else {
+                return OSStatus(eventNotHandledErr)
+            }
+            let delegate = Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue()
+            delegate.focusPanel()
+            return noErr
+        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &hotKeyHandler)
+        guard installed == noErr else { return }
+        let key = EventHotKeyID(signature: 0x594D504C, id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_M), UInt32(controlKey | optionKey | cmdKey),
+                            key, GetApplicationEventTarget(), 0, &hotKey)
+    }
+
+    private func focusPanel() {
+        window?.makeKeyAndOrderFront(nil)
+        player.focusRequest += 1
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do { try player.start() } catch { player.problem = "Local connection unavailable." }
@@ -454,7 +552,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let y = max(available.minY, min(old.maxY - size.height, available.maxY - size.height))
             window.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: size), display: true)
         }
+        player.leavePanel = { [weak window] in
+            // Release the nonactivating panel's keyboard focus back to the foreground app.
+            window?.orderOut(nil)
+            window?.orderFrontRegardless()
+        }
+        player.movePanel = { [weak window] dx, dy in
+            guard let window, let bounds = window.screen?.visibleFrame else { return }
+            let frame = window.frame
+            let x = min(max(frame.minX + dx, bounds.minX), bounds.maxX - frame.width)
+            let y = min(max(frame.minY + dy, bounds.minY), bounds.maxY - frame.height)
+            window.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+        window.moveBubble = { [weak self] x, y in
+            guard self?.player.collapsed == true else { return }
+            self?.player.movePanel?(x, y)
+        }
         self.window = window
+        registerShortcut()
         window.orderFrontRegardless()
         let menu = NSMenu()
         let appMenu = NSMenu()
@@ -478,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        window?.orderFrontRegardless()
+        focusPanel()
         return true
     }
 }
