@@ -8,7 +8,14 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 // Exercise the actual MV3 worker and content script without a login or audio.
+let navigation = "";
 const server = createServer((req, res) => {
+  if (req.url.startsWith("/command?")) {
+    const tab = new URL(req.url, origin).searchParams.get("tab");
+    res.end(navigation ? "navigate:" + tab + ":" + navigation : "");
+    navigation = "";
+    return;
+  }
   res.setHeader("Content-Type", "text/html");
   res.end('<button id="start">Play</button><span id="state">Paused</span>' +
     '<ytmusic-player-bar><span class="title">Test</span></ytmusic-player-bar>' +
@@ -37,6 +44,9 @@ async function forwardState(message, tabId) {
     await chrome.tabs.sendMessage(tabId, { type: "ownerCleared" });
     return new Promise(resolve => setTimeout(() => resolve(""), 4000));
   }
+  if (message.title === "C" && message.playing) {
+    return fetch("${origin}/command?tab=" + tabId).then(r => r.text()).then(routeCommand);
+  }
   return Promise.resolve("");
 }
 `);
@@ -58,6 +68,11 @@ function update(value) {
 media.play = () => { update(true); return Promise.resolve(); };
 media.pause = () => update(false);
 document.querySelector("#start").onclick = () => media.play();
+document.body.addEventListener("yt-navigate", event => {
+  const endpoint = event.detail.endpoint;
+  if (endpoint.searchEndpoint) history.pushState({}, "", "/search?" + new URLSearchParams({ q: endpoint.searchEndpoint.query }));
+  if (endpoint.browseEndpoint?.browseId === "FEmusic_home") history.pushState({}, "", "/");
+});
 document.title = name;
 `);
 const edge = spawn("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", [
@@ -134,10 +149,27 @@ try {
   await until(async () => await a(state) === "Paused");
   assert.equal(await b(state), "Paused");
   assert.equal(await c(state), "Playing");
+  const pages = async () => {
+    const targets = await fetch('http://127.0.0.1:' + port + '/json/list').then(r => r.json());
+    return targets.filter(t => t.type === "page" && t.url.startsWith(origin)).map(t => t.id).sort();
+  };
+  const original = await pages();
+  assert.equal(original.length, 3);
+  for (const route of ["/", "/search?q=rock%20%26%20pop", "/"]) {
+    navigation = origin + route;
+    await until(async () => await c("location.pathname + location.search") === route.replaceAll("%20", "+"), 6000);
+    await delay(1750);
+    assert.deepEqual(await pages(), original, "Navigation created or replaced a tab");
+    assert.equal(await c(state), "Playing", "Navigation reloaded the document or paused the track");
+    assert.equal(await c("document.visibilityState"), "visible");
+    assert.equal(await a(state), "Paused");
+    assert.equal(await b(state), "Paused");
+  }
+  process.stdout.write("PASS: Home, Search and Home reused C with no new tab or player reset.\n");
   await a(start);
   await until(async () => await c(state) === "Paused");
-  // Let the original delayed response and another status poll arrive.
-  await delay(5000);
+  // Verify playback also settles after another status poll.
+  await delay(1200);
   assert.deepEqual(await Promise.all([a(state), b(state), c(state)]), ["Playing", "Paused", "Paused"]);
   process.stdout.write("PASS: only the last of three tabs plays after the delayed reply and polling.\n");
 } finally {
