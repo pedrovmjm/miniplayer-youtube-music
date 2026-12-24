@@ -1,22 +1,62 @@
 const BRIDGE_TOKEN = "__BRIDGE_TOKEN__";
+let ownership = Promise.resolve();
+
+async function claimPlayback(tabId, startedAt) {
+  const { playbackOwner } = await chrome.storage.session.get("playbackOwner");
+  if (playbackOwner?.tabId === tabId && playbackOwner.startedAt === startedAt) return true;
+  if (playbackOwner && (startedAt < playbackOwner.startedAt ||
+      (startedAt === playbackOwner.startedAt && tabId < playbackOwner.tabId))) return false;
+
+  await chrome.storage.session.set({ playbackOwner: { tabId, startedAt } });
+  // The stored owner can be missing or a previous pause may have been lost.
+  // Only fan out on a new start, never on the periodic status reports.
+  const tabs = await chrome.tabs.query({ url: "https://music.youtube.com/*" });
+  for (const tab of tabs) {
+    if (tab.id === tabId || !Number.isInteger(tab.id)) continue;
+    void chrome.tabs.sendMessage(tab.id, { type: "pauseForNewPlayback", startedAt })
+      .catch(() => {}); // The tab may be loading, discarded or already closed.
+  }
+  return true;
+}
+
+function isPlayerTab(sender) {
+  return sender.frameId === 0 && Number.isInteger(sender.tab?.id) &&
+    sender.origin === "https://music.youtube.com";
+}
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message.type !== "player" || !sender.url ||
-      new URL(sender.url).origin !== "https://music.youtube.com" || sender.frameId !== 0) return;
+  if (!isPlayerTab(sender) || !["player", "claim"].includes(message.type)) return;
+  const tabId = sender.tab.id;
+  const startedAt = message.startedAt;
+  if (message.playing === true && Number.isFinite(startedAt)) {
+    const claim = ownership.then(() => claimPlayback(tabId, startedAt));
+    ownership = claim.catch(() => {});
+    claim.then(allowed => {
+      if (!allowed) return "pause";
+      return message.type === "player" ? forwardState(message, tabId) : "";
+    })
+      .then(reply, () => reply(""));
+  } else if (message.type === "player") {
+    forwardState(message, tabId).then(reply, () => reply(""));
+  }
+  return true;
+});
+
+function forwardState(message, tabId) {
   const params = new URLSearchParams({
-    tab: String(sender.tab.id),
+    tab: String(tabId),
     title: String(message.title).slice(0, 300),
     artist: String(message.artist).slice(0, 200),
     artwork: String(message.artwork || "").slice(0, 2000),
     playing: String(message.playing),
+    startedAt: String(message.startedAt ?? 0),
     canToggle: String(message.canToggle),
     canNext: String(message.canNext),
     canPrevious: String(message.canPrevious)
   });
-  fetch("http://127.0.0.1:43827/state?" + params, {
+  return fetch("http://127.0.0.1:43827/state?" + params, {
     headers: {"X-Music-Bridge": BRIDGE_TOKEN},
     cache: "no-store",
     signal: AbortSignal.timeout(1500)
-  }).then(response => response.ok ? response.text() : "")
-    .then(reply, () => reply(""));
-  return true;
-});
+  }).then(response => response.ok ? response.text() : "");
+}
