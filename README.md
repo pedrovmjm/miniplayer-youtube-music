@@ -1,2 +1,31 @@
-# miniplayer-youtube-music
-Miniplayer flutuante de código aberto para macOS e Microsoft Edge.
+# YouTube Music Miniplayer
+
+A floating macOS miniplayer for YouTube Music in Microsoft Edge. See the current track and artwork, pause or resume, and skip tracks from any app. Collapse the panel into a draggable bubble when you need the space. Search opens results in Edge.
+
+## Preview
+
+| Expanded miniplayer | Compact mode |
+| --- | --- |
+| ![Expanded miniplayer with track information and playback controls](docs/miniplayer.png) | ![Draggable compact bubble](docs/compact-mode.png) |
+
+The previews use a demo track and the dark material fallback.
+
+## Build and run
+
+You need Microsoft Edge and Apple's command-line tools or Xcode with the macOS 26 SDK or later. The script builds for your Mac's architecture. Liquid Glass is available on macOS 26 and later. The app includes a fallback appearance for macOS 14 and 15, which have not been tested.
+
+1. Clone this repository and run `./build.sh` from its root.
+2. In Edge, open `edge://extensions`, turn on **Developer mode**, and select **Load unpacked**. Choose `dist/Edge Extension`.
+3. Open `dist/Miniplayer.app` in Finder. Open or reload YouTube Music in Edge and select a track there.
+
+Keep the extension directory in place. Each build pairs the app and extension using a fresh local key. When rebuilding, load the new extension alongside the new app. Run `./build.sh ./dist-new` to keep a previous build. Quit any existing copy before launching the new one, since both listen on the same local port.
+
+## How it works
+
+The Edge extension reads the player bar on `music.youtube.com` and exchanges track information and controls with the app over `127.0.0.1:43827`. The app loads available artwork from YouTube's image hosts. Edge handles playback.
+
+This is an experimental, unofficial project. Changes to the YouTube Music website can break the extension. See GitHub Issues for known problems and planned features.
+
+## License
+
+[MIT](LICENSE)
