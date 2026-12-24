@@ -108,6 +108,7 @@ async function syncPlayer() {
     const next = bar?.querySelector(".next-button");
     const command = await chrome.runtime.sendMessage({
       type: "player",
+      videoID: new URL(location.href).searchParams.get("v") || "",
       title: title || "",
       artist: artist || "",
       artwork: cover,
