@@ -71,6 +71,7 @@ async function routeCommand(command) {
 function forwardState(message, tabId) {
   const params = new URLSearchParams({
     tab: String(tabId),
+    videoID: String(message.videoID || "").slice(0, 128),
     title: String(message.title).slice(0, 300),
     artist: String(message.artist).slice(0, 200),
     artwork: String(message.artwork || "").slice(0, 2000),

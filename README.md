@@ -1,6 +1,6 @@
 # YouTube Music Miniplayer
 
-A floating macOS miniplayer for YouTube Music in Microsoft Edge. See the current track and artwork, pause or resume, and skip tracks from any app. Collapse the panel into a draggable bubble when you need the space. Search opens results in Edge.
+A floating macOS miniplayer for YouTube Music in Microsoft Edge. See the current track and artwork, pause or resume, and skip tracks from any app. Collapse the panel into a draggable bubble when you need the space. Search suggests songs, artists and albums in the panel. Edge opens selected tracks.
 
 ## Preview
 
@@ -26,6 +26,12 @@ Press Control–Option–Command–M from another app to focus the search field 
 
 To verify, leave a text editor in front, focus the panel, check the track, artist, state and button names with VoiceOver, then collapse, move and expand it. Press Escape and confirm typing reaches the editor. Repeat with Reduce Motion and Increase Contrast enabled.
 
+## Search and albums
+
+Typing two or more characters sends a query to YouTube Music after a 350 ms pause. Suggestions use an ephemeral session, independent of Edge's account. The catalog can differ from signed-in results. If suggestions fail, press Return to open the search in Edge.
+
+Use Up and Down to select a suggestion and Return to activate it, or click a row. With no selection, Return searches for the typed text. Escape dismisses the list and focuses the field. Select an album to expand it inline, then choose a numbered track to open it in Edge. Select the album again to collapse it. The checkmark follows the video ID reported by the selected tab.
+
 ## Navigation
 
 Home, Library and Search focus the connected tab selected by the app. A connected tab without a track is also reusable. The app asks Edge to open a URL only when there is no recent bridge connection. The extension tries in-page navigation first and falls back to loading the URL in that same tab if the site ignores the request. A full page load may interrupt playback.
@@ -40,8 +46,16 @@ To check desktop selection and control routing without starting the app, run:
 
 ```sh
 testdir=$(mktemp -d)
-swiftc -D PLAYBACK_TESTS Sources/main.swift Tests/Selection.swift -o "$testdir/selection"
+swiftc -D PLAYBACK_TESTS Sources/main.swift Sources/Catalog.swift Tests/Selection.swift -o "$testdir/selection"
 "$testdir/selection"
+```
+
+Run the offline catalog and keyboard selection tests with:
+
+```sh
+testdir=$(mktemp -d)
+swiftc Sources/Catalog.swift Tests/CatalogTests.swift -o "$testdir/catalog"
+"$testdir/catalog"
 ```
 
 This is an experimental, unofficial project. Changes to the YouTube Music website can break the extension. See GitHub Issues for known problems and planned features.

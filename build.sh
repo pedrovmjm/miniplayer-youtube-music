@@ -29,7 +29,7 @@ if [ "${sdk_version%%.*}" -lt 26 ]; then
     exit 1
 fi
 
-xcrun swiftc -module-cache-path "$stage/cache" -target "$(uname -m)-apple-macosx14.0" "$stage/main.swift" \
+xcrun swiftc -module-cache-path "$stage/cache" -target "$(uname -m)-apple-macosx14.0" "$stage/main.swift" "$root/Sources/Catalog.swift" \
     -o "$app/Contents/MacOS/Miniplayer"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

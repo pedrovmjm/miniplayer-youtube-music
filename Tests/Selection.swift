@@ -4,7 +4,7 @@ func runPlaybackTests() {
     let player = Player()
     @discardableResult
     func report(_ tab: Int, _ start: Int, _ playing: Bool) -> String {
-        let fields = "tab=\(tab)&title=Track\(tab)&playing=\(playing)&startedAt=\(start)"
+        let fields = "tab=\(tab)&title=Track\(tab)&videoID=video_\(tab)&playing=\(playing)&startedAt=\(start)"
         let result = player.handle("GET /state?\(fields) HTTP/1.1\r\nX-Music-Bridge: __BRIDGE_TOKEN__\r\n\r\n")
         precondition(result.status == "200 OK")
         return result.body
@@ -28,6 +28,7 @@ func runPlaybackTests() {
 
     precondition(player.navigate(home))
     precondition(report(1, 0, false) == "navigate:2:" + home.absoluteString)
+    precondition(player.track?.videoID == "video_2")
     player.send("next")
     precondition(report(1, 0, false).isEmpty)
     precondition(report(2, 200, true) == "next")

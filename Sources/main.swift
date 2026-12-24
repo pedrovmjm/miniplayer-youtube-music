@@ -6,6 +6,7 @@ import SwiftUI
 private let bridgeToken = "__BRIDGE_TOKEN__"
 
 struct Track {
+    let videoID: String
     let title: String
     let artist: String
     let artwork: URL?
@@ -26,6 +27,7 @@ final class Player: ObservableObject {
     var movePanel: ((CGFloat, CGFloat) -> Void)?
     @Published private(set) var collapsed = false
     var resizePanel: ((Bool) -> Void)?
+    let results = SearchResults()
 
     func toggleCollapsed() {
         collapsed.toggle()
@@ -141,7 +143,7 @@ final class Player: ObservableObject {
         guard let tab = values["tab"], Int(tab) != nil else { return ("400 Bad Request", "") }
         connected[tab] = Date()
         if let title = values["title"], !title.isEmpty {
-            tabs[tab] = Track(title: title, artist: values["artist"] ?? "",
+            tabs[tab] = Track(videoID: values["videoID"] ?? "", title: title, artist: values["artist"] ?? "",
                               artwork: artworkURL(values["artwork"]),
                               playing: values["playing"] == "true",
                               startedAt: Double(values["startedAt"] ?? "") ?? 0,
@@ -186,6 +188,7 @@ private struct DragSurface: NSViewRepresentable {
 
 struct PlayerView: View {
     @ObservedObject var player: Player
+    @ObservedObject var results: SearchResults
     @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var focus: Target?
     private enum Target { case expand, collapse, search }
@@ -203,6 +206,7 @@ struct PlayerView: View {
     private let accent = Color(red: 1, green: 0.20, blue: 0.32)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let base = Color(red: 0.065, green: 0.065, blue: 0.075)
+    private var listHeight: CGFloat { results.height > 0 ? results.height + 13 : 0 }
     private var searchText: String { player.query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private let shape = RoundedRectangle(cornerRadius: 29, style: .continuous)
     private var playing: Bool { player.track?.playing == true }
@@ -229,9 +233,21 @@ struct PlayerView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onChange(of: player.query) { results.update(player.query) }
+        .onChange(of: results.height) {
+            player.resizePanel?(player.collapsed)
+        }
         .onChange(of: player.focusRequest) { focusPanel() }
-        .onChange(of: player.collapsed) { focus = player.collapsed ? .expand : .collapse }
+        .onChange(of: player.collapsed) {
+            if player.collapsed { results.dismiss() }
+            focus = player.collapsed ? .expand : .collapse
+        }
         .onExitCommand {
+            if results.height > 0 {
+                results.dismiss()
+                focus = .search
+                return
+            }
             focus = nil
             player.leavePanel?()
         }
@@ -320,6 +336,10 @@ struct PlayerView: View {
         destination.path = path
         if let search { destination.queryItems = [URLQueryItem(name: "q", value: search)] }
         guard let url = destination.url else { player.navigationError = true; return }
+        openInEdge(url)
+    }
+
+    private func openInEdge(_ url: URL) {
         if player.navigate(url) { return }
         guard let edge = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.edgemac")
         else { player.navigationError = true; return }
@@ -329,8 +349,84 @@ struct PlayerView: View {
     }
 
     private func search() {
+        if focus == .search, let index = results.selection, results.rows.indices.contains(index) {
+            choose(results.rows[index].item)
+            return
+        }
         guard !searchText.isEmpty else { return }
+        results.dismiss()
         openMusic("/search", search: searchText)
+    }
+
+    private func choose(_ item: MusicItem) {
+        if item.kind == .album {
+            results.toggleAlbum(item)
+            focus = .search
+        } else if let url = item.destination {
+            // Keep the album and search visible while Edge changes tracks.
+            if results.albumID == nil { results.dismiss() }
+            openInEdge(url)
+        }
+    }
+
+    private func resultButton(_ row: SearchResults.Row, selected: Bool) -> some View {
+        let item = row.item
+        let current = item.kind == .song && player.track?.videoID == item.key
+        let expanded = results.albumID == item.id
+        return Button { choose(item) } label: {
+            HStack(spacing: 8) {
+                if let number = row.number {
+                    Text(String(number)).monospacedDigit().frame(width: 26)
+                } else {
+                    Image(systemName: item.kind == .album ? "square.stack" : item.kind == .artist ? "person" : "music.note")
+                        .frame(width: 20)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(item.subtitle.isEmpty ? item.kind.rawValue : item.subtitle)
+                        .font(.system(size: 11)).lineLimit(1)
+                }
+                Spacer(minLength: 3)
+                if current { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
+                if item.kind == .album { Image(systemName: expanded ? "chevron.up" : "chevron.down") }
+            }
+            .padding(.leading, row.number == nil ? 8 : 22)
+            .padding(.trailing, 8)
+            .frame(height: 38)
+            .background(.white.opacity(selected ? 0.22 : current ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable()
+        .accessibilityLabel(Text([item.kind.rawValue, item.title, item.subtitle].joined(separator: ", ")))
+        .accessibilityValue(Text(current ? "Current track" : item.kind == .album ? (expanded ? "Expanded" : "Collapsed") : ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var resultList: some View {
+        let rows = results.rows
+        return VStack(spacing: 0) {
+            if !rows.isEmpty {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(spacing: 1) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                                resultButton(row, selected: results.selection == index).id(row.id)
+                            }
+                        }
+                    }
+                    .onChange(of: results.selection) {
+                        if let index = results.selection, rows.indices.contains(index) {
+                            reader.scrollTo(rows[index].id)
+                        }
+                    }
+                }
+            }
+            if !results.status.isEmpty {
+                Text(results.status).font(.system(size: 11)).frame(height: 28)
+            }
+        }
+        .frame(height: results.height)
     }
 
     private var navigation: some View {
@@ -419,10 +515,11 @@ struct PlayerView: View {
                 controls
             }
             navigation
+            if results.height > 0 { resultList }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .frame(width: expandedPanelSize.width, height: expandedPanelSize.height)
+        .frame(width: expandedPanelSize.width, height: expandedPanelSize.height + listHeight)
     }
 
     @ViewBuilder
@@ -490,9 +587,13 @@ struct PlayerView: View {
 final class FloatingPlayerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var searchKey: ((Int) -> Bool)?
     var moveBubble: ((CGFloat, CGFloat) -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let editor = firstResponder as? NSTextView, !editor.hasMarkedText(),
+           searchKey?(Int(event.keyCode)) == true { return }
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .option,
            let moveBubble {
             switch Int(event.keyCode) {
@@ -559,7 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.hasShadow = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.contentView = PlayerHostingView(rootView: PlayerView(player: player))
+        window.contentView = PlayerHostingView(rootView: PlayerView(player: player, results: player.results))
         window.isFloatingPanel = true
         window.hidesOnDeactivate = false
         window.level = .floating
@@ -567,9 +668,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let rect = NSScreen.main?.visibleFrame {
             window.setFrameOrigin(NSPoint(x: rect.maxX - 382, y: rect.maxY - 185))
         }
-        player.resizePanel = { [weak window] collapsed in
+        player.resizePanel = { [weak self, weak window] collapsed in
             guard let window else { return }
-            let size = collapsed ? compactPanelSize : expandedPanelSize
+            var size = collapsed ? compactPanelSize : expandedPanelSize
+            if !collapsed, let extra = self?.player.results.height, extra > 0 { size.height += extra + 13 }
             let old = window.frame
             let available = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? old
             let x = max(available.minX, min(old.maxX - size.width, available.maxX - size.width))
@@ -587,6 +689,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let x = min(max(frame.minX + dx, bounds.minX), bounds.maxX - frame.width)
             let y = min(max(frame.minY + dy, bounds.minY), bounds.maxY - frame.height)
             window.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+        window.searchKey = { [weak self] key in
+            guard let self, !player.collapsed, player.results.height > 0 else { return false }
+            switch key {
+            case kVK_DownArrow: player.results.move(1)
+            case kVK_UpArrow: player.results.move(-1)
+            case kVK_Escape:
+                player.results.dismiss()
+                player.focusRequest += 1
+            default: return false
+            }
+            return true
         }
         window.moveBubble = { [weak self] x, y in
             guard self?.player.collapsed == true else { return }
