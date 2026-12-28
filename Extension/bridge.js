@@ -1,4 +1,4 @@
-const BRIDGE_TOKEN = "__BRIDGE_TOKEN__";
+chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 let ownership = Promise.resolve();
 
 async function claimPlayback(tabId, startedAt) {
@@ -55,7 +55,7 @@ async function routeCommand(command) {
   const target = tabs.find(tab => tab.id === Number(match[1]));
   if (!target) return "";
   await chrome.tabs.update(target.id, { active: true });
-  await chrome.windows.update(target.windowId, { focused: true }).catch(() => {});
+
   try {
     await chrome.tabs.sendMessage(target.id, { type: "navigateMusic", url: url.href }, { frameId: 0 });
   } catch {
@@ -68,22 +68,27 @@ async function routeCommand(command) {
   return "";
 }
 
-function forwardState(message, tabId) {
-  const params = new URLSearchParams({
-    tab: String(tabId),
-    videoID: String(message.videoID || "").slice(0, 128),
-    title: String(message.title).slice(0, 300),
-    artist: String(message.artist).slice(0, 200),
-    artwork: String(message.artwork || "").slice(0, 2000),
-    playing: String(message.playing),
-    startedAt: String(message.startedAt ?? 0),
-    canToggle: String(message.canToggle),
-    canNext: String(message.canNext),
-    canPrevious: String(message.canPrevious)
-  });
-  return fetch("http://127.0.0.1:43827/state?" + params, {
-    headers: {"X-Music-Bridge": BRIDGE_TOKEN},
+async function forwardState(message, tabId) {
+  const { bridgeToken } = await chrome.storage.local.get("bridgeToken");
+  if (!bridgeToken) return "";
+  const response = await fetch("http://127.0.0.1:43827/state", {
+    method: "POST",
+    body: JSON.stringify({ ...message, tab: tabId }),
+    headers: {
+      "Content-Type": "application/json",
+      "X-Music-Bridge": bridgeToken,
+      "X-Bridge-Version": "1"
+    },
     cache: "no-store",
     signal: AbortSignal.timeout(1500)
-  }).then(response => response.ok ? response.text() : "").then(routeCommand);
+  });
+  return response.ok ? routeCommand(await response.text()) : "";
 }
+
+// Keep diagnostics available even with every music tab closed.
+chrome.alarms.create("heartbeat", { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name !== "heartbeat") return;
+  const tabs = await chrome.tabs.query({ url: "https://music.youtube.com/*" });
+  if (!tabs.length) await forwardState({ type: "heartbeat" }, null).catch(() => {});
+});

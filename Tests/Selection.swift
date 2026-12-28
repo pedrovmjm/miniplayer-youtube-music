@@ -1,11 +1,35 @@
 import Foundation
 
+@MainActor
 func runPlaybackTests() {
-    let player = Player()
+    let pairing = Pairing(persistent: false)
+    let bridge = Bridge(pairing: pairing)
+    let player = Player(bridge: bridge)
+    let host = " HTTP/1.1\r\nHost: 127.0.0.1:43827\r\n"
+    let pair = "POST /pair" + host + "X-Pair-Code: "
+    pairing.begin()
+    let firstCode = pairing.code!
+    precondition(pairing.pair(firstCode, now: Date().addingTimeInterval(181)) == nil)
+    for _ in 0..<5 { precondition(pairing.pair("wrong") == nil) }
+    precondition(pairing.pair(firstCode) == nil)
+    pairing.begin()
+    let request = pair + pairing.code!
+    let token = bridge.handle(request, body: Data(), player: player).body
+    precondition(token.count == 64)
+    precondition(bridge.handle(request, body: Data(), player: player).status == "403 Forbidden")
+    let base = "POST /state" + host + "X-Music-Bridge: " + token
+    let header = base + "\r\nX-Bridge-Version: 1"
+    precondition(bridge.handle(base, body: Data(), player: player).status == "409 Conflict")
+    precondition(bridge.handle(header, body: Data(), player: player).status == "400 Bad Request")
+    precondition(bridge.handle(header + "\r\nOrigin: https://example.org", body: Data(), player: player).status == "403 Forbidden")
+
     @discardableResult
-    func report(_ tab: Int, _ start: Int, _ playing: Bool) -> String {
-        let fields = "tab=\(tab)&title=Track\(tab)&videoID=video_\(tab)&playing=\(playing)&startedAt=\(start)"
-        let result = player.handle("GET /state?\(fields) HTTP/1.1\r\nX-Music-Bridge: __BRIDGE_TOKEN__\r\n\r\n")
+    func report(_ tab: Int, _ start: Int, _ playing: Bool, video: String? = nil) -> String {
+        let state: [String: Any] = ["tab": tab, "title": "Track\(tab)", "videoID": video ?? "video_\(tab)",
+                                    "playing": playing, "startedAt": start, "position": 10, "duration": 200,
+                                    "canSeek": true, "canVolume": true, "volume": 0.5, "liked": false,
+                                    "lyrics": [["time": 0, "text": "A"], ["time": 20, "text": "B"]]]
+        let result = bridge.handle(header, body: try! JSONSerialization.data(withJSONObject: state), player: player)
         precondition(result.status == "200 OK")
         return result.body
     }
@@ -39,12 +63,59 @@ func runPlaybackTests() {
     precondition(player.track?.title == "Track1")
     report(3, 300, true)
     precondition(player.track?.title == "Track3", "Tie must match the worker's tab order")
-    let idle = Player()
+    player.send("like")
+    precondition(report(3, 300, true, video: "replacement").isEmpty, "Like followed a track change")
+    player.send("seek:42")
+    player.send("seek:51")
+    player.adjustVolume(0.05)
+    player.adjustVolume(0.05)
+    precondition(report(1, 300, true).isEmpty)
+    precondition(report(3, 300, true, video: "replacement") == "seek:51")
+    precondition(report(3, 300, true, video: "replacement").hasPrefix("volume:0.6"))
+    let track = player.track!
+    precondition(track.elapsed(at: track.seen.addingTimeInterval(5)) == 15)
+    precondition(track.lyricIndex(at: track.seen.addingTimeInterval(10)) == 1)
+    report(3, 0, false)
+    report(1, 0, false)
+    let paused = player.track!
+    precondition(paused.elapsed(at: paused.seen.addingTimeInterval(60)) == 10)
+    let live = try! JSONDecoder().decode(PlayerReport.self, from: Data(#"{"duration":0,"canSeek":true}"#.utf8))
+    precondition(!Track(live).canSeek)
+    player.query = "test"
+    player.setMode(.bubble)
+    player.setMode(.expanded)
+    precondition(player.query == "test" && player.panelSize == expandedPanelSize)
+    let idle = Player(bridge: bridge)
     precondition(!idle.navigate(home), "First launch must allow opening Edge")
-    let header = "GET /state?tab=4&title= HTTP/1.1\r\nX-Music-Bridge: __BRIDGE_TOKEN__\r\n\r\n"
-    precondition(idle.handle(header).status == "200 OK")
+    let empty = Data(#"{"tab":4,"title":""}"#.utf8)
+    precondition(bridge.handle(header, body: empty, player: idle).status == "200 OK")
     precondition(idle.navigate(search), "Reuse even a tab with no track")
-    precondition(idle.handle(header).body == "navigate:4:" + search.absoluteString)
+    precondition(bridge.handle(header, body: empty, player: idle).body == "navigate:4:" + search.absoluteString)
+    precondition(pairing.revoke())
+    precondition(bridge.handle(header, body: empty, player: idle).status == "403 Forbidden")
+    pairing.begin()
+    precondition(pairing.pair(pairing.code!) != token)
+    let release = Release(tag_name: "v0.10.0", assets: [])
+    precondition(release.isNewer(than: "0.9.9") && !release.isNewer(than: "1.0.0"))
+    let bundle = Bundle.main
+    let installed = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
+    let original = bundle.bundleURL
+    let scratch = original.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+    try! FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    let copy = scratch.appendingPathComponent(original.lastPathComponent)
+    try! FileManager.default.copyItem(at: original, to: copy)
+    precondition(Release.valid(copy, version: installed), "Rejected a matching local signed bundle")
+    precondition(!Release.valid(copy, version: "999.1.1"))
+    precondition(!Release.valid(scratch.appendingPathComponent("missing.app"), version: installed))
+    let info = copy.appendingPathComponent("Contents/Info.plist")
+    try! Data("<invalid/>".utf8).write(to: info)
+    precondition(!Release.valid(copy, version: installed), "Accepted a modified candidate")
+    precondition(!Release(tag_name: "v1.2.3-draft", assets: []).isNewer(than: "0.9.0"))
+    precondition(pairing.token != nil, "Update verification cleared pairing")
+    print("PASS: local signed bundle, wrong release, missing download and modified package")
+    print("PASS: pairing, revocation, protocol rejection and version checks")
+    print("PASS: seek, volume, progress, lyrics, stale likes and mode changes")
     print("PASS: Home and Search reuse the connected tab with and without a track")
     print("PASS: selection, late state, controls, pause, resume and simultaneous starts")
 }
