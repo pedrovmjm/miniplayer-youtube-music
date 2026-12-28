@@ -73,6 +73,21 @@ struct PlayerView: View {
         }.frame(width: size, height: size).clipped().accessibilityHidden(true)
     }
 
+    /// Sound bars that move while music plays and rest under Reduce Motion.
+    private var signal: some View {
+        TimelineView(.animation(minimumInterval: 0.055, paused: !playing || reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<4) { index in
+                    let peak = playing && !reduceMotion
+                        ? abs(sin(time * (3 + Double(index)) + Double(index) * 0.9))
+                        : [0.32, 0.76, 0.92, 0.45][index]
+                    Capsule().fill(prefs.accent).frame(width: 2, height: 3 + 9 * peak)
+                }
+            }.frame(width: 15, height: 14)
+        }.accessibilityHidden(true)
+    }
+
     private func bubbleMenu() -> NSMenu {
         let menu = NSMenu()
         for (name, action) in [("Open Mini", #selector(BubbleMenu.mini)),
@@ -96,8 +111,10 @@ struct PlayerView: View {
                 }
             }.allowsHitTesting(false)
             if prefs.showStatus, track != nil {
-                Image(systemName: playing ? "waveform" : "pause.fill")
-                    .font(.caption.bold()).padding(5).background(.black.opacity(0.85), in: Circle())
+                Group {
+                    if playing { signal }
+                    else { Image(systemName: "pause.fill").font(.caption.bold()) }
+                }.padding(5).background(.black.opacity(0.85), in: Circle())
                     .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .accessibilityHidden(true)
             }
@@ -140,6 +157,11 @@ struct PlayerView: View {
             HStack(spacing: 9) {
                 Button { player.setMode(expanded ? .mini : .expanded) } label: {
                     artwork(expanded ? 96 : 56).clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(alignment: .bottomTrailing) {
+                            if playing {
+                                signal.padding(4).background(.black.opacity(0.75), in: Capsule()).padding(3)
+                            }
+                        }
                 }.accessibilityLabel(expanded ? "Return to mini player" : "Expand player")
                 VStack(alignment: .leading, spacing: 3) {
                     if let track {

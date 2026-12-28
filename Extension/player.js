@@ -161,7 +161,9 @@ function pressed(button) {
 
 function playerControls(bar) {
   const likeRenderer = bar?.querySelector("ytmusic-like-button-renderer");
-  const like = likeRenderer?.querySelector("#button-shape-like button, #like-button-renderer, .like, button[aria-pressed]");
+  // Dislike comes first in the site's markup, so match the like button explicitly, in order.
+  const like = ["#button-shape-like button", "button.like, tp-yt-paper-icon-button.like", ".like button", ".like"]
+    .map(selector => likeRenderer?.querySelector(selector)).find(Boolean);
   const state = likeRenderer?.getAttribute("like-status");
   const signedOut = document.querySelector('ytmusic-nav-bar a[href*="accounts.google.com"], ytmusic-nav-bar .sign-in-link');
   let liked;
@@ -183,10 +185,24 @@ function playerControls(bar) {
 const rowIDs = new WeakMap();
 let nextRowID = 0;
 
+// A song with audio and video versions renders both rows, showing only one.
+function isAlternateVersion(row) {
+  const pair = row.closest("ytmusic-playlist-panel-video-wrapper-renderer");
+  if (!pair) return false;
+  const versions = Array.from(pair.querySelectorAll("ytmusic-player-queue-item"));
+  const shown = versions.find(version => version.hasAttribute("selected"))
+    || versions.find(version => !version.closest("#counterpart-renderer")) || versions[0];
+  return row !== shown;
+}
+
 function queueEntries() {
   const entries = [];
-  for (const row of document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item")) {
-    if (row.hidden) continue;
+  const rows = Array.from(document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item"))
+    .filter(row => !row.hidden && !isAlternateVersion(row));
+  // Only one row is current. A previous row can keep its paused state for a while.
+  const playingRow = rows.find(row => row.hasAttribute("selected") || row.getAttribute("aria-current") === "true")
+    || rows.find(row => ["PLAYING", "PAUSED"].includes(row.getAttribute("play-button-state")?.toUpperCase()));
+  for (const row of rows) {
     const title = label(row.querySelector(".song-title, .title")).slice(0, 300);
     if (!title) continue;
     const artist = label(row.querySelector(".byline, .subtitle")).slice(0, 200);
@@ -197,8 +213,7 @@ function queueEntries() {
     const stamp = label(row.querySelector(".duration, .duration-text"));
     const duration = /^\d+(?::\d{2}){1,2}$/.test(stamp)
       ? stamp.split(":").reduce((total, part) => total * 60 + Number(part), 0) : 0;
-    const current = row.hasAttribute("selected") || row.getAttribute("aria-current") === "true"
-      || ["PLAYING", "PAUSED"].includes(row.getAttribute("play-button-state"));
+    const current = row === playingRow;
     // Virtualized lists can reuse the same element for a different song.
     const key = JSON.stringify([title, artist, stamp, row.querySelector("a")?.href]);
     if (rowIDs.get(row)?.key !== key) rowIDs.set(row, { key, id: String(++nextRowID) });

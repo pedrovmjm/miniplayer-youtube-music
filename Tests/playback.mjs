@@ -41,11 +41,18 @@ const server = createServer((req, res) => {
   res.end('<button id="start">Play</button><span id="state">Paused</span>' +
     '<ytmusic-player-bar><a href="/watch?v=test" class="title">Test</a>' +
     '<div class="byline"><a href="/channel/UCtest">Artist</a><a href="/browse/MPREabc">Album</a></div>' +
-    '<ytmusic-like-button-renderer like-status="INDIFFERENT"><button class="like"></button></ytmusic-like-button-renderer>' +
+    '<ytmusic-like-button-renderer like-status="INDIFFERENT">' +
+    '<yt-button-shape id="button-shape-dislike" class="dislike"><button aria-pressed="false"></button></yt-button-shape>' +
+    '<yt-button-shape id="button-shape-like" class="like"><button aria-pressed="false"></button></yt-button-shape>' +
+    '</ytmusic-like-button-renderer>' +
     '<button class="shuffle" aria-pressed="false"></button><button class="repeat" repeat-mode="OFF"></button>' +
     '</ytmusic-player-bar><ytmusic-player-queue>' +
     '<ytmusic-player-queue-item selected><span class="song-title">Duplicate</span></ytmusic-player-queue-item>' +
+    '<ytmusic-playlist-panel-video-wrapper-renderer><div id="primary-renderer">' +
     '<ytmusic-player-queue-item><span class="song-title">Duplicate</span><span class="duration">1:02</span></ytmusic-player-queue-item>' +
+    '</div><div id="counterpart-renderer" hidden>' +
+    '<ytmusic-player-queue-item><span class="song-title">Duplicate</span><span class="duration">1:05</span></ytmusic-player-queue-item>' +
+    '</div></ytmusic-playlist-panel-video-wrapper-renderer>' +
     '</ytmusic-player-queue><ytmusic-lyrics-renderer><span data-start-time-ms="1250">Line</span></ytmusic-lyrics-renderer>' +
     '<video class="html5-main-video"></video>');
 });
@@ -100,12 +107,17 @@ Object.defineProperties(media, {
 media.addEventListener("golive", () => {
   Object.defineProperty(media, "duration", { value: Infinity });
 });
-document.querySelector(".like").onclick = e => e.target.parentNode.setAttribute("like-status", "LIKE");
+for (const [shape, status] of [["like", "LIKE"], ["dislike", "DISLIKE"]]) {
+  document.querySelector("#button-shape-" + shape + " button").onclick = e =>
+    e.target.closest("ytmusic-like-button-renderer").setAttribute("like-status", status);
+}
 document.querySelector(".shuffle").onclick = e => e.target.setAttribute("aria-pressed", "true");
 document.querySelector(".repeat").onclick = e => e.target.setAttribute("repeat-mode", "ALL");
 document.querySelector("ytmusic-player-queue").onclick = e => {
   const row = e.target.closest("ytmusic-player-queue-item");
-  document.querySelector("[selected]").removeAttribute("selected");
+  const previous = document.querySelector("[selected]");
+  previous.removeAttribute("selected");
+  previous.setAttribute("play-button-state", "paused");
   row.setAttribute("selected", "");
 };
 function update(value) {
@@ -249,7 +261,7 @@ try {
   await until(() => snapshot.volume === 0.75);
   assert.equal(snapshot.liked, false);
   await send("like:old");
-  assert.equal(await c('document.querySelector(".like").parentNode.getAttribute("like-status")'), "INDIFFERENT");
+  assert.equal(await c('document.querySelector("ytmusic-like-button-renderer").getAttribute("like-status")'), "INDIFFERENT");
   await send("like:test");
   await until(() => snapshot.liked);
   process.stdout.write("PASS: seeking, two-way per-tab volume, mute restoration and guarded likes.\n");
@@ -260,6 +272,8 @@ try {
   assert.equal(snapshot.queue[1].duration, 62);
   await send("queue:" + snapshot.queue[1].id);
   await until(() => snapshot.queue[1].current);
+  assert.equal(snapshot.queue.length, 2, "Listed the hidden video version");
+  assert.equal(snapshot.queue.filter(entry => entry.current).length, 1, "Marked two rows as current");
   await send("shuffle");
   await until(() => snapshot.shuffle);
   await send("repeat");
