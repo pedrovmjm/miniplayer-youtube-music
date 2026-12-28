@@ -32,7 +32,8 @@ struct Track {
     let canToggle, canNext, canPrevious, canSeek, muted, canRadio: Bool
     let position, duration: Double
     let volume: Double?
-    let liked, shuffle: Bool?
+    var liked: Bool?
+    let shuffle: Bool?
     let repeatMode: String?
     let queue: [QueueEntry]
     let lyrics: [LyricLine]
@@ -113,6 +114,7 @@ final class Player: ObservableObject {
         let sent = Date()
     }
     private var commands: [Command] = []
+    private var expectedLike: (video: String, liked: Bool, until: Date)?
     private var timer: Timer?
     private var openingMusicUntil = Date.distantPast
     var lastConnection: Date?
@@ -169,6 +171,11 @@ final class Player: ObservableObject {
             commands.removeAll { $0.action.hasPrefix(prefix) }
         }
         commands.append(Command(tab: target, video: catalog ? nil : track?.videoID, action: command))
+        if action == "like", let video = track?.videoID, let liked = track?.liked {
+            expectedLike = (video, !liked, Date().addingTimeInterval(3))
+            track?.liked = !liked
+        }
+        bridge.wake(tab: target)
     }
 
     private var latest: String? { connected.max(by: { $0.value < $1.value })?.key }
@@ -177,6 +184,7 @@ final class Player: ObservableObject {
         refresh()
         guard let target = selected ?? latest else { return false }
         navigation = (target, url, Date())
+        bridge.wake(tab: target)
         return true
     }
 
@@ -210,7 +218,14 @@ final class Player: ObservableObject {
         } else if selected.flatMap({ tabs[$0] }) == nil {
             selected = tabs.max(by: { $0.value.seen < $1.value.seen })?.key
         }
-        track = selected.flatMap { tabs[$0] }
+        var latestTrack = selected.flatMap { tabs[$0] }
+        // Keep the clicked heart until Edge confirms it, or give up and show what Edge says.
+        if let expected = expectedLike {
+            if expected.video != latestTrack?.videoID || latestTrack?.liked == expected.liked || Date() >= expected.until {
+                expectedLike = nil
+            } else { latestTrack?.liked = expected.liked }
+        }
+        track = latestTrack
         commands.removeAll {
             Date().timeIntervalSince($0.sent) >= 5 || $0.tab != (selected ?? latest)
                 || ($0.video != nil && $0.video != track?.videoID)

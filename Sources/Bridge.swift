@@ -97,6 +97,8 @@ final class Bridge {
     private let boundary = Data("\r\n\r\n".utf8)
     private let maxBody = 512 * 1024
     var onConnectionRequest: (() -> Void)?
+    private var waiting: [NWConnection] = []
+    private var timeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
 
     init(pairing: Pairing = Pairing()) { self.pairing = pairing }
 
@@ -119,8 +121,16 @@ final class Bridge {
         }
         listener.newConnectionHandler = { [weak self] connection in
             connection.start(queue: .main)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { connection.cancel() }
-            MainActor.assumeIsolated { self?.receive(connection, buffer: Data()) }
+            connection.stateUpdateHandler = { [weak self, weak connection] state in
+                guard case .cancelled = state, let connection else { return }
+                MainActor.assumeIsolated { _ = self?.timeouts.removeValue(forKey: ObjectIdentifier(connection)) }
+            }
+            let timeout = DispatchWorkItem { connection.cancel() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: timeout)
+            MainActor.assumeIsolated {
+                self?.timeouts[ObjectIdentifier(connection)] = timeout
+                self?.receive(connection, buffer: Data())
+            }
         }
         listener.start(queue: .main)
     }
@@ -141,9 +151,9 @@ final class Bridge {
                           (0...self.maxBody).contains(length) else { connection.cancel(); return }
                     if combined.count >= end.upperBound + length {
                         let result = self.handle(header, body: combined.subdata(in: end.upperBound..<(end.upperBound + length)), player: player)
-                        let bytes = Data(result.body.utf8)
-                        let response = "HTTP/1.1 \(result.status)\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
-                        connection.send(content: Data(response.utf8) + bytes, completion: .contentProcessed { _ in connection.cancel() })
+                        self.timeouts.removeValue(forKey: ObjectIdentifier(connection))?.cancel()
+                        if result.status == Self.hold { self.park(connection) }
+                        else { self.reply(connection, status: result.status, body: result.body) }
                         return
                     }
                 }
@@ -151,6 +161,32 @@ final class Bridge {
                 else { self.receive(connection, buffer: combined) }
             }
         }
+    }
+
+    private static let hold = "wait"
+
+    private func reply(_ connection: NWConnection, status: String, body: String) {
+        let bytes = Data(body.utf8)
+        let response = "HTTP/1.1 \(status)\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(response.utf8) + bytes, completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    private func park(_ connection: NWConnection) {
+        waiting.append(connection)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let index = self.waiting.firstIndex(where: { $0 === connection }) else { return }
+                self.waiting.remove(at: index)
+                self.reply(connection, status: "200 OK", body: "")
+            }
+        }
+    }
+
+    /// Tells the extension that a tab has a command to collect.
+    func wake(tab: String) {
+        let parked = waiting
+        waiting = []
+        for connection in parked { reply(connection, status: "200 OK", body: tab) }
     }
 
     func handle(_ header: String, body: Data, player: Player) -> (status: String, body: String) {
@@ -174,6 +210,7 @@ final class Bridge {
             return ("202 Accepted", "")
         }
         guard let token = pairing.token, field("x-music-bridge") == token else { return ("403 Forbidden", "") }
+        if request[1] == "/wait" { return (Self.hold, "") }
         guard request[1] == "/state", field("x-bridge-version") == "1" else {
             player.problem = "Update the Edge extension."
             return ("409 Conflict", "")

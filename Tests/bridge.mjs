@@ -41,7 +41,9 @@ const chrome = {
     onStartup: { addListener: () => {} }
   }
 };
+const wakes = [];
 const fetch = async (url, request) => {
+  if (url === local + "/wait") return new Response(wakes.shift() ?? "");
   requests.push({ url, request });
   return url === local + "/connect"
     ? new Response(connectStatus === 200 ? token : "", { status: connectStatus })
@@ -92,6 +94,13 @@ assert.deepEqual(routed, []);
 command = "navigate:9:" + origin + "/search?q=demo";
 assert.equal(await send(), "");
 assert.deepEqual(routed, [[9, true], [9, "navigateMusic", origin + "/search?q=demo", 0]]);
+await new Promise(resolve => setTimeout(resolve, 0));
+routed.length = 0;
+wakes.push("9");
+command = "";
+await send();
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.deepEqual(routed, [[9, "syncNow", undefined, 0]], "A waiting command did not reach its tab");
 delete storage.bridgeToken;
 requests.length = 0;
 connectStatus = 202;

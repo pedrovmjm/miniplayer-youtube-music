@@ -249,6 +249,14 @@ try {
   assert.equal(snapshot.canSeek, true);
   await send("seek:72");
   await until(() => snapshot.position === 72);
+  // The media clock has accumulated a previous song; the site's own counter is right.
+  await c('document.querySelector("ytmusic-player-bar").insertAdjacentHTML("beforeend", \'<span class="time-info">0:05 / 2:00</span>\')');
+  await until(() => snapshot.duration === 120 && snapshot.position === 5);
+  await send("seek:30");
+  assert.equal(await c('Number(document.querySelector("video").dataset.position)'), 97);
+  await c('document.querySelector(".time-info").remove()');
+  await c('document.querySelector("video").dataset.position = "72"');
+  await until(() => snapshot.position === 72 && snapshot.duration === 180);
   await send("volume:0.375");
   await until(() => snapshot.volume === 0.375);
   await send("mute");

@@ -81,6 +81,10 @@ chrome.runtime.onMessage.addListener(message => {
     navigateMusic(message.url);
     return;
   }
+  if (message.type === "syncNow") {
+    void syncPlayer();
+    return;
+  }
   if (message.type !== "pauseForNewPlayback") return;
   if (startedAt > message.startedAt) return;
   for (const media of document.querySelectorAll("video.html5-main-video, audio")) {
@@ -119,20 +123,37 @@ function trackInfo(bar) {
   };
 }
 
-function timeline(media) {
-  const duration = media?.duration;
-  if (!Number.isFinite(duration) || duration <= 0) {
-    return { position: 0, duration: 0, canSeek: false };
-  }
-  const position = Number.isFinite(media.currentTime) ? Math.min(duration, Math.max(0, media.currentTime)) : 0;
-  return { position, duration, canSeek: Boolean(media.seekable?.length) };
+// The "1:23 / 3:45" the site itself displays for the current song.
+function shownTimes(bar) {
+  const match = /^\s*(\d+(?::\d{2}){1,2})\s*\/\s*(\d+(?::\d{2}){1,2})\s*$/.exec(label(bar?.querySelector(".time-info")));
+  if (!match) return;
+  const [position, duration] = match.slice(1).map(stamp => stamp.split(":").reduce((total, part) => total * 60 + Number(part), 0));
+  return duration > 0 ? { position, duration } : undefined;
 }
 
-function seek(media, seconds) {
-  if (!Number.isFinite(seconds) || !timeline(media).canSeek) return;
+// Consecutive songs can share one media element, whose clock then keeps accumulating.
+function timeline(media, bar) {
+  let duration = media?.duration;
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return { position: 0, duration: 0, canSeek: false, offset: 0 };
+  }
+  const time = Number.isFinite(media.currentTime) ? media.currentTime : 0;
+  let position = time;
+  const shown = shownTimes(bar);
+  if (shown && Math.abs(duration - shown.duration) > 2) ({ position, duration } = shown);
+  return {
+    position: Math.min(duration, Math.max(0, position)), duration,
+    canSeek: Boolean(media.seekable?.length), offset: time - position
+  };
+}
+
+function seek(media, seconds, bar) {
+  const { canSeek, offset } = timeline(media, bar);
+  if (!Number.isFinite(seconds) || !canSeek) return;
+  const target = seconds + offset;
   for (let i = 0; i < media.seekable.length; i++) {
-    if (seconds >= media.seekable.start(i) && seconds <= media.seekable.end(i)) {
-      media.currentTime = seconds;
+    if (target >= media.seekable.start(i) && target <= media.seekable.end(i)) {
+      media.currentTime = target;
       return;
     }
   }
@@ -273,11 +294,14 @@ async function syncPlayer() {
     const cover = artwork?.at(-1)?.src || thumbnail?.currentSrc || thumbnail?.src || "";
     const previous = bar?.querySelector(".previous-button");
     const next = bar?.querySelector(".next-button");
+    const { position, duration, canSeek } = timeline(media, bar);
     const command = await chrome.runtime.sendMessage({
       type: "player",
       catalogReply: typeof takeCatalogReply === "function" ? takeCatalogReply() : "",
       ...track,
-      ...timeline(media),
+      position,
+      duration,
+      canSeek,
       ...controls.state,
       volume: media?.volume ?? 0,
       muted: Boolean(media?.muted || media?.volume === 0),
@@ -297,6 +321,8 @@ async function syncPlayer() {
       return;
     }
     if (!command || startedAt !== reportedStart || media !== currentMedia()) return;
+    // Report the result right away instead of waiting for the next poll.
+    setTimeout(syncPlayer, 150);
     if (command === "pause") {
       if (playing && !media.paused) media.pause();
       return;
@@ -311,7 +337,7 @@ async function syncPlayer() {
     }
     if (command === "previous" && previous && !previous.disabled) previous.click();
     if (command === "next" && next && !next.disabled) next.click();
-    if (media && command.startsWith("seek:")) seek(media, Number(command.slice(5)));
+    if (media && command.startsWith("seek:")) seek(media, Number(command.slice(5)), current);
     if (media && command.startsWith("volume:")) setVolume(media, Number(command.slice(7)));
     if (media && command === "mute") toggleMute(media);
     if (command.startsWith("queue:")) {

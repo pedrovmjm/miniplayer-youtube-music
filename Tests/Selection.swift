@@ -84,6 +84,12 @@ func runPlaybackTests() {
     let track = player.track!
     precondition(track.elapsed(at: track.seen.addingTimeInterval(5)) == 15)
     precondition(track.lyricIndex(at: track.seen.addingTimeInterval(10)) == 1)
+    player.send("like")
+    precondition(player.track?.liked == true, "Heart waited for Edge")
+    report(3, 300, true, video: "replacement")
+    precondition(player.track?.liked == true, "Stale report cleared the clicked heart")
+    precondition(bridge.handle("POST /wait" + host + "X-Music-Bridge: " + token + "\r\nX-Bridge-Version: 1", body: Data(), player: player).status == "wait")
+    precondition(bridge.handle("POST /wait" + host, body: Data(), player: player).status == "403 Forbidden")
     report(3, 0, false)
     report(1, 0, false)
     let paused = player.track!

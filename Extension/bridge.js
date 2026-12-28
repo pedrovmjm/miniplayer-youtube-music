@@ -90,6 +90,30 @@ async function connectIfNeeded() {
 chrome.runtime.onInstalled.addListener(connectIfNeeded);
 chrome.runtime.onStartup.addListener(connectIfNeeded);
 
+// The app holds this request until it has a command, so clicks do not wait for a poll.
+let listening = false;
+async function listen() {
+  if (listening) return;
+  listening = true;
+  try {
+    for (;;) {
+      const { bridgeToken } = await chrome.storage.local.get("bridgeToken");
+      if (!bridgeToken) break;
+      const response = await fetch("http://127.0.0.1:43827/wait", {
+        method: "POST", cache: "no-store", signal: AbortSignal.timeout(25000),
+        headers: { "X-Music-Bridge": bridgeToken, "X-Bridge-Version": "1" }
+      });
+      const tab = response.status === 200 ? Number(await response.text()) : 0;
+      if (!tab) break; // The next report starts listening again.
+      void chrome.tabs.sendMessage(tab, { type: "syncNow" }, { frameId: 0 }).catch(() => {});
+    }
+  } catch {
+    // The app closed or the request timed out.
+  } finally {
+    listening = false;
+  }
+}
+
 async function forwardState(message, tabId) {
   const { bridgeToken } = await chrome.storage.local.get("bridgeToken");
   if (!bridgeToken) {
@@ -108,7 +132,9 @@ async function forwardState(message, tabId) {
     signal: AbortSignal.timeout(1500)
   });
   if (response.status === 403) await connect(); // Revoked or replaced secret.
-  return response.ok ? routeCommand(await response.text()) : "";
+  if (!response.ok) return "";
+  void listen();
+  return routeCommand(await response.text());
 }
 
 // Keep diagnostics available even with every music tab closed.

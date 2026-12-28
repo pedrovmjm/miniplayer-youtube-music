@@ -201,7 +201,11 @@ struct PlayerView: View {
     }
 
     private func icon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).frame(minWidth: 20, minHeight: 22).contentShape(Rectangle()) }
+        Button(action: action) {
+            Image(systemName: symbol).contentTransition(.symbolEffect(.replace))
+                .frame(minWidth: 26, minHeight: 26).contentShape(Rectangle())
+        }
+            .buttonStyle(PressStyle()).animation(animation, value: symbol)
             .focusable().accessibilityLabel(label).help(label)
     }
 
@@ -312,6 +316,28 @@ struct PlayerView: View {
             } else if let track, !track.lyrics.isEmpty {
                 LyricsView(track: track).id(track.videoID + track.title)
             } else { Text("No lyrics available.").frame(maxHeight: .infinity) }
+        }
+    }
+}
+
+/// Highlights on hover and dips on press, so a click is felt before Edge answers.
+private struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        @ViewValue private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .background(.primary.opacity(enabled && (hovering || configuration.isPressed) ? 0.12 : 0), in: Circle())
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.84 : 1)
+                .opacity(enabled ? 1 : 0.35)
+                .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .onHover { hovering = $0 }
         }
     }
 }
