@@ -19,10 +19,12 @@ final class Pairing {
         kSecAttrService as String: "local.musicdesktop.miniplayer.bridge",
         kSecAttrAccount as String: "edge"
     ]
+    /// The unpacked build, pinned by "key" in the manifest. A store listing gets its own ID.
+    static let extensionOrigins: Set<String> = ["chrome-extension://bopemmbagofagkcmngobmnnlhikjkcad"]
     private(set) var token: String?
-    private(set) var code: String?
-    private var expiry = Date.distantPast
-    private var attempts = 0
+    private(set) var blocked = false
+    private var requested = Date.distantPast
+    private var approvedUntil = Date.distantPast
     private let persistent: Bool
 
     init(persistent: Bool = true) {
@@ -36,18 +38,33 @@ final class Pairing {
         }
     }
 
-    func begin() {
-        code = String(Int.random(in: 10000000...99999999))
-        expiry = Date().addingTimeInterval(180)
-        attempts = 5
+    /// The extension asks at least every 30 seconds while it has no valid secret.
+    func isPending(now: Date = Date()) -> Bool { now.timeIntervalSince(requested) < 45 }
+
+    func approve(now: Date = Date()) {
+        guard isPending(now: now) else { return }
+        approvedUntil = now.addingTimeInterval(90)
+        requested = .distantPast
     }
 
-    func pair(_ entry: String, now: Date = Date()) -> String? {
-        guard let code, now < expiry, attempts > 0 else { return nil }
-        attempts -= 1
-        guard code == entry else { return nil }
-        let secret = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
-        if persistent {
+    func decline() {
+        blocked = true
+        requested = .distantPast
+        approvedUntil = .distantPast
+    }
+
+    func allowRequests() { blocked = false }
+
+    /// Returns the secret only after the user approved. Otherwise records that someone is waiting.
+    func connect(now: Date = Date()) -> String? {
+        guard !blocked else { return nil }
+        guard now < approvedUntil else {
+            requested = now
+            return nil
+        }
+        // Reuse an existing secret so a second Edge profile does not disconnect the first.
+        let secret = token ?? (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        if persistent && token == nil {
             let attributes = [kSecValueData as String: Data(secret.utf8)]
             let result = SecItemUpdate(key as CFDictionary, attributes as CFDictionary)
             if result == errSecItemNotFound {
@@ -56,7 +73,7 @@ final class Pairing {
                 guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { return nil }
             } else if result != errSecSuccess { return nil }
         }
-        self.code = nil
+        approvedUntil = .distantPast
         token = secret
         return secret
     }
@@ -67,7 +84,7 @@ final class Pairing {
             guard result == errSecSuccess || result == errSecItemNotFound else { return false }
         }
         token = nil
-        code = nil
+        decline()
         return true
     }
 }
@@ -79,6 +96,7 @@ final class Bridge {
     private weak var player: Player?
     private let boundary = Data("\r\n\r\n".utf8)
     private let maxBody = 512 * 1024
+    var onConnectionRequest: (() -> Void)?
 
     init(pairing: Pairing = Pairing()) { self.pairing = pairing }
 
@@ -145,10 +163,15 @@ final class Bridge {
         }
         guard field("host") == "127.0.0.1:43827",
               field("origin")?.hasPrefix("chrome-extension://") != false else { return ("403 Forbidden", "") }
-        if request[1] == "/pair" {
-            guard let entry = field("x-pair-code"), let token = pairing.pair(entry) else { return ("403 Forbidden", "") }
+        if request[1] == "/connect" {
+            guard Pairing.extensionOrigins.contains(field("origin") ?? "") else { return ("403 Forbidden", "") }
+            let waiting = pairing.isPending()
+            let secret = pairing.connect()
             player.setup.refresh()
-            return ("200 OK", token)
+            if let secret { return ("200 OK", secret) }
+            if pairing.blocked { return ("403 Forbidden", "") }
+            if !waiting { onConnectionRequest?() }
+            return ("202 Accepted", "")
         }
         guard let token = pairing.token, field("x-music-bridge") == token else { return ("403 Forbidden", "") }
         guard request[1] == "/state", field("x-bridge-version") == "1" else {

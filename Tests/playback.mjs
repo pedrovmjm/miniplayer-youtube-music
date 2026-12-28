@@ -5,13 +5,20 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { createHash } from "node:crypto";
 
 const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 // Exercise the actual MV3 worker and content script without a login or audio.
 let navigation = "";
 let command = "";
 let snapshot;
+let connectOrigin = "";
 const server = createServer((req, res) => {
+  if (req.url === "/connect") {
+    connectOrigin = req.headers.origin;
+    res.statusCode = 202;
+    return res.end("");
+  }
   if (req.url === "/state") {
     assert.equal(req.method, "POST");
     assert.equal(req.headers["content-type"], "application/json");
@@ -60,7 +67,7 @@ for (const file of manifest.content_scripts[0].js.slice(1)) {
   await writeFile(join(extension, file), await source(file));
 }
 const worker = (await source("bridge.js")).replaceAll("https://music.youtube.com", origin)
-  .replace("http://127.0.0.1:43827/state", origin + "/state");
+  .replaceAll("http://127.0.0.1:43827", origin);
 // Simulate losing the stored owner and a slow desktop request in the first tab.
 const inject = `
   await chrome.storage.local.set({ bridgeToken: "test-pairing" });
@@ -164,6 +171,14 @@ const state = 'document.querySelector("#state")?.textContent';
 const start = 'document.querySelector("#start").click()';
 try {
   const port = (await until(() => readFile(join(profile, "DevToolsActivePort"), "utf8"))).split("\n")[0];
+  // The desktop app only answers this exact origin, so check what Edge really sends.
+  const id = [...createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32)]
+    .map(c => "abcdefghijklmnop"[parseInt(c, 16)]).join("");
+  assert.ok((await source("../Sources/Bridge.swift")).includes(`chrome-extension://${id}`));
+  await until(() => connectOrigin);
+  assert.equal(connectOrigin, `chrome-extension://${id}`);
+  process.stdout.write("PASS: the extension asks to connect from its pinned origin.\n");
+
   const a = await tab(port, "A");
   await until(async () => await a("document.title") === "A");
   await a(start);

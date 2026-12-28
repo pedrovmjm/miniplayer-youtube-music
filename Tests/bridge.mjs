@@ -9,7 +9,9 @@ const requests = [];
 const routed = [];
 let alarm, receive, command = "";
 let tabs = [];
-let pairingStatus = 200;
+let connectStatus = 202;
+let stateStatus = 200;
+let installed;
 const token = "ab".repeat(32);
 
 const chrome = {
@@ -33,35 +35,30 @@ const chrome = {
     },
     onAlarm: { addListener: fn => { alarm = fn; } }
   },
-  runtime: { onMessage: { addListener: fn => { receive = fn; } } }
+  runtime: {
+    onMessage: { addListener: fn => { receive = fn; } },
+    onInstalled: { addListener: fn => { installed = fn; } },
+    onStartup: { addListener: () => {} }
+  }
 };
-const form = {};
-const field = { value: "12345678" };
-const document = { querySelector: selector => selector === "form" ? form : selector === "input" ? field : {} };
 const fetch = async (url, request) => {
   requests.push({ url, request });
-  return url === local + "/pair" ? new Response(token, { status: pairingStatus }) : new Response(command);
+  return url === local + "/connect"
+    ? new Response(connectStatus === 200 ? token : "", { status: connectStatus })
+    : new Response(command, { status: stateStatus });
 };
-for (const name of ["pair.js", "bridge.js"]) {
-  const script = await readFile(new URL("../Extension/" + name, import.meta.url), "utf8");
-  runInNewContext(script, { chrome, document, fetch, AbortSignal, URL }, { filename: name });
-}
+const script = await readFile(new URL("../Extension/bridge.js", import.meta.url), "utf8");
+runInNewContext(script, { chrome, fetch, AbortSignal, URL }, { filename: "bridge.js" });
 
 const heartbeat = () => alarm({ name: "heartbeat" });
-await heartbeat();
-assert.equal(requests.length, 0, "Unpaired worker sent status");
-pairingStatus = 403;
-await form.onsubmit({ preventDefault() {} });
-assert.equal(storage.bridgeToken, undefined, "Refused pairing persisted a token");
-pairingStatus = 200;
-await form.onsubmit({ preventDefault() {} });
+await installed();
+assert.equal(storage.bridgeToken, undefined, "Stored a secret before approval");
+connectStatus = 200;
+await installed();
 assert.equal(storage.bridgeToken, token);
-assert.equal(field.value, "");
-assert.equal(requests.length, 2);
 for (const { url, request } of requests.splice(0)) {
-  assert.equal(url, local + "/pair");
+  assert.equal(url, local + "/connect");
   assert.equal(request.method, "POST");
-  assert.equal(request.headers["X-Pair-Code"], "12345678");
 }
 
 function takeReport() {
@@ -97,6 +94,11 @@ assert.equal(await send(), "");
 assert.deepEqual(routed, [[9, true], [9, "navigateMusic", origin + "/search?q=demo", 0]]);
 delete storage.bridgeToken;
 requests.length = 0;
+connectStatus = 202;
 assert.equal(await send(), "");
-assert.equal(requests.length, 0, "Revoked pairing continued sending state");
-console.log("PASS: pairing, authenticated POST, heartbeat, tab-bound routing and local revocation.");
+assert.deepEqual(requests.splice(0).map(r => r.url), [local + "/connect"], "Sent state without a secret");
+storage.bridgeToken = "stale";
+stateStatus = 403;
+assert.equal(await send(), "");
+assert.deepEqual(requests.map(r => r.url), [local + "/state", local + "/connect"]);
+console.log("PASS: approval-based connection, authenticated POST, heartbeat, tab-bound routing and local revocation.");

@@ -8,7 +8,8 @@ final class Setup: ObservableObject {
     private var window: NSWindow?
     private var offline = false
     @Published var summary = "Checking connection…"
-    @Published var code: String?
+    @Published var asking = false
+    @Published var blocked = false
     @Published var updateStatus = ""
     @Published var release: Release?
     private var checking = false
@@ -30,18 +31,24 @@ final class Setup: ObservableObject {
     var online: Bool { (player.lastConnection?.timeIntervalSinceNow ?? -100) > -40 }
 
     func refresh() {
+        let pairing = player.bridge.pairing
+        if asking != pairing.isPending() || blocked != pairing.blocked {
+            asking = pairing.isPending()
+            blocked = pairing.blocked
+            resize()
+        }
         let message: String
         if let problem = player.problem { message = problem }
         else if offline { message = "Offline. Check your network." }
         else if !running { message = "Open Microsoft Edge." }
-        else if !paired { message = "Pair the extension in Setup." }
+        else if asking { message = "Edge is asking to connect." }
+        else if !paired { message = "Load the extension in Edge." }
         else if !online {
             message = player.lastConnection == nil ? "Check the extension in Edge." : "Reconnecting to Edge…"
         }
         else if !player.hasTab { message = "Open YouTube Music." }
         else if player.track == nil { message = "Choose a track or search below." }
         else { message = "Connected" }
-        if paired, player.bridge.pairing.code == nil { code = nil }
         if summary != message {
             summary = message
             player.objectWillChange.send()
@@ -73,9 +80,19 @@ final class Setup: ObservableObject {
 
     func close() { window?.close() }
 
-    func beginPairing() {
-        player.bridge.pairing.begin()
-        code = player.bridge.pairing.code
+    func allow() {
+        player.bridge.pairing.approve()
+        refresh()
+    }
+
+    func decline() {
+        player.bridge.pairing.decline()
+        refresh()
+    }
+
+    func connectAgain() {
+        player.bridge.pairing.allowRequests()
+        refresh()
     }
 
     func openMusic() {
@@ -151,11 +168,19 @@ private struct SetupView: View {
                         NSWorkspace.shared.open([URL(string: "edge://extensions/")!], withApplicationAt: edge, configuration: NSWorkspace.OpenConfiguration())
                     }
                 }
-                Button(setup.paired ? "Pair again" : "Get code") { setup.beginPairing() }
+                if setup.blocked { Button("Connect again") { setup.connectAgain() } }
             }
-            Text("Load the Edge Extension folder from the build. Click the extension icon and enter the code within three minutes.").font(.callout)
-            if let code = setup.code {
-                Text(code).font(.title.monospacedDigit()).textSelection(.enabled).accessibilityLabel(code.map(String.init).joined(separator: " "))
+            if setup.asking {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Allow Edge to control Miniplayer?").font(.headline)
+                    Text("The Desktop Bridge extension will read what is playing and control it.").font(.callout)
+                    HStack {
+                        Button("Allow") { setup.allow() }.buttonStyle(.borderedProminent)
+                        Button("Not Now") { setup.decline() }
+                    }
+                }
+            } else if !setup.paired {
+                Text("Load the Edge Extension folder from the build. Miniplayer asks for permission here.").font(.callout)
             }
             HStack {
                 Label("YouTube Music", systemImage: player.hasTab ? "checkmark.circle" : "circle")
@@ -184,7 +209,7 @@ private struct SetupView: View {
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(22).frame(width: 420).fixedSize(horizontal: false, vertical: true)
-            .onChange(of: setup.code) { setup.resize() }
+            .onChange(of: setup.asking) { setup.resize() }
             .onChange(of: setup.updateStatus) { setup.resize() }
             .onChange(of: setup.release?.version) { setup.resize() }
     }

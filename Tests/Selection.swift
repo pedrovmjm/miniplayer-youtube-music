@@ -6,17 +6,26 @@ func runPlaybackTests() {
     let bridge = Bridge(pairing: pairing)
     let player = Player(bridge: bridge)
     let host = " HTTP/1.1\r\nHost: 127.0.0.1:43827\r\n"
-    let pair = "POST /pair" + host + "X-Pair-Code: "
-    pairing.begin()
-    let firstCode = pairing.code!
-    precondition(pairing.pair(firstCode, now: Date().addingTimeInterval(181)) == nil)
-    for _ in 0..<5 { precondition(pairing.pair("wrong") == nil) }
-    precondition(pairing.pair(firstCode) == nil)
-    pairing.begin()
-    let request = pair + pairing.code!
-    let token = bridge.handle(request, body: Data(), player: player).body
-    precondition(token.count == 64)
+    let request = "POST /connect" + host + "Origin: " + Pairing.extensionOrigins.first!
+    var prompts = 0
+    bridge.onConnectionRequest = { prompts += 1 }
+    precondition(bridge.handle("POST /connect" + host + "Origin: chrome-extension://other", body: Data(), player: player).status == "403 Forbidden")
+    precondition(bridge.handle("POST /connect" + host, body: Data(), player: player).status == "403 Forbidden")
+    precondition(!pairing.isPending(), "A foreign origin raised a prompt")
+    precondition(bridge.handle(request, body: Data(), player: player).status == "202 Accepted")
+    precondition(bridge.handle(request, body: Data(), player: player).status == "202 Accepted")
+    precondition(prompts == 1 && pairing.token == nil, "Connected without approval")
+    pairing.decline()
     precondition(bridge.handle(request, body: Data(), player: player).status == "403 Forbidden")
+    pairing.allowRequests()
+    pairing.approve()
+    precondition(bridge.handle(request, body: Data(), player: player).status == "202 Accepted", "Approved with nothing pending")
+    pairing.approve()
+    precondition(pairing.connect(now: Date().addingTimeInterval(91)) == nil, "Approval did not expire")
+    pairing.approve(now: Date().addingTimeInterval(91))
+    let token = pairing.connect()!
+    precondition(token.count == 64)
+    precondition(bridge.handle(request, body: Data(), player: player).status == "202 Accepted", "One approval, one secret")
     let base = "POST /state" + host + "X-Music-Bridge: " + token
     let header = base + "\r\nX-Bridge-Version: 1"
     precondition(bridge.handle(base, body: Data(), player: player).status == "409 Conflict")
@@ -93,8 +102,11 @@ func runPlaybackTests() {
     precondition(bridge.handle(header, body: empty, player: idle).body == "navigate:4:" + search.absoluteString)
     precondition(pairing.revoke())
     precondition(bridge.handle(header, body: empty, player: idle).status == "403 Forbidden")
-    pairing.begin()
-    precondition(pairing.pair(pairing.code!) != token)
+    precondition(pairing.connect() == nil && pairing.blocked, "Revocation must not prompt again")
+    pairing.allowRequests()
+    precondition(pairing.connect() == nil)
+    pairing.approve()
+    precondition(pairing.connect() != token)
     let release = Release(tag_name: "v0.10.0", assets: [])
     precondition(release.isNewer(than: "0.9.9") && !release.isNewer(than: "1.0.0"))
     let bundle = Bundle.main

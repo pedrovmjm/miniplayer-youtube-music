@@ -20,13 +20,19 @@ const path = require("node:path");
 const root = process.argv[2];
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
 if (manifest.version !== process.argv[3]) throw Error("App and extension versions differ");
-for (const file of [manifest.action.default_popup, manifest.background.service_worker,
+for (const file of [manifest.background.service_worker,
                     ...manifest.content_scripts.flatMap(rule => rule.js)]) {
   fs.accessSync(path.join(root, file));
 }
 JS
 for file in "$bridge"/*.js; do node --check "$file"; done
-ditto -c -k --norsrc "$bridge" "$stage/output/Edge-Extension.zip"
+# The store assigns its own ID, so its package leaves out the development key.
+ditto "$bridge" "$stage/store"
+node -e 'const fs = require("node:fs"), file = process.argv[1];
+const manifest = JSON.parse(fs.readFileSync(file));
+delete manifest.key;
+fs.writeFileSync(file, JSON.stringify(manifest, null, 2))' "$stage/store/manifest.json"
+ditto -c -k --norsrc "$stage/store" "$stage/output/Edge-Extension.zip"
 unzip -tq "$stage/output/Edge-Extension.zip"
 if [ "${STORE_ONLY:-0}" = 1 ]; then
     mv "$stage/output" "$destination"

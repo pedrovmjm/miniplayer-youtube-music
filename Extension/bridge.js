@@ -68,9 +68,34 @@ async function routeCommand(command) {
   return "";
 }
 
+// The app answers with a secret only after the user clicks Allow.
+let connecting;
+function connect() {
+  connecting ??= (async () => {
+    const response = await fetch("http://127.0.0.1:43827/connect", {
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(1500)
+    });
+    const token = await response.text();
+    if (response.status === 200 && /^[a-f0-9]{64}$/.test(token)) {
+      await chrome.storage.local.set({ bridgeToken: token });
+    }
+  })().catch(() => {}).finally(() => { connecting = undefined; });
+  return connecting;
+}
+
+async function connectIfNeeded() {
+  const { bridgeToken } = await chrome.storage.local.get("bridgeToken");
+  if (!bridgeToken) await connect();
+}
+chrome.runtime.onInstalled.addListener(connectIfNeeded);
+chrome.runtime.onStartup.addListener(connectIfNeeded);
+
 async function forwardState(message, tabId) {
   const { bridgeToken } = await chrome.storage.local.get("bridgeToken");
-  if (!bridgeToken) return "";
+  if (!bridgeToken) {
+    await connect();
+    return "";
+  }
   const response = await fetch("http://127.0.0.1:43827/state", {
     method: "POST",
     body: JSON.stringify({ ...message, tab: tabId }),
@@ -82,6 +107,7 @@ async function forwardState(message, tabId) {
     cache: "no-store",
     signal: AbortSignal.timeout(1500)
   });
+  if (response.status === 403) await connect(); // Revoked or replaced secret.
   return response.ok ? routeCommand(await response.text()) : "";
 }
 
@@ -89,6 +115,7 @@ async function forwardState(message, tabId) {
 chrome.alarms.create("heartbeat", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name !== "heartbeat") return;
+  await connectIfNeeded();
   const tabs = await chrome.tabs.query({ url: "https://music.youtube.com/*" });
   if (!tabs.length) await forwardState({ type: "heartbeat" }, null).catch(() => {});
 });

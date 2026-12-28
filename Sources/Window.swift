@@ -127,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         applyOptions()
         restore()
         panel.orderFrontRegardless()
+        player.bridge.onConnectionRequest = { [weak player] in player?.openSetup() }
         if player.bridge.pairing.token == nil && !UserDefaults.standard.bool(forKey: "skippedSetup")
             && SMAppService.mainApp.status != .enabled {
             player.openSetup()

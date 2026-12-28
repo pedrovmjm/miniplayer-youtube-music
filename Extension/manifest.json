@@ -25,8 +25,5 @@
       ]
     }
   ],
-  "action": {
-    "default_popup": "pair.html",
-    "default_title": "Pair Miniplayer"
-  }
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2BdQzEKCy0djH3DlncgF1S2meI31AnBq8VHNRkTZko5ysK6mV+R7dg8U9rDaTLCeYFkX64bwCGpwXQtbMeJCkqNpRMTthESRLvRIRx6NljhI9fybeTfQcQjS/i/7l4wjXF17vREifqfSVGCgv9elQ9RSIDb9wCU0wA0mLXN3Parp71iNUpr5/y4BdnK/olqP1GnWxf3qJQtZ5BlQFcJXzh8te3zYI4famMHtiZWimqBgGkQNSW9dxeRWidwpYHgLf3FKLC1alx1oBHn2YRHiF0EYZaN0FpnKiMIfNJKAwfPQ03HjCTUKU6UNlNcsbkZPT5gifEkcpqPQbIGXMN+LvQIDAQAB"
 }

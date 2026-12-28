@@ -16,10 +16,10 @@ The current preview uses a local build. [GitHub Releases](../../releases) is the
 
 1. Build from source using the steps below, then quit any earlier copy of Miniplayer. Launch `dist/Miniplayer.app`.
 2. In Microsoft Edge, visit `edge://extensions/`, enable **Developer mode**, choose **Load unpacked** and select `dist/Edge Extension`. Keep this folder in place.
-3. In the menu bar, choose **Setup → Get code**. Click the extension icon in Edge and enter the eight digits within three minutes. Request a new code after five failed attempts.
+3. Miniplayer opens Setup when the extension asks to connect, which can take up to 30 seconds. Click **Allow**.
 4. Open YouTube Music in Edge. Reload any tabs that were open during installation. Start a track and use Setup to check its title and pause it.
 
-**Upgrading from 0.2** requires a one-time replacement of the old unpacked extension and pairing. For later builds, keep the same Edge profile and extension directory. Update the files in place, reload the extension and refresh existing music tabs. Use Settings to revoke access or pair again. Keychain access can require approval when replacing a locally ad hoc signed app.
+**Upgrading from 0.2** requires a one-time replacement of the old unpacked extension and a new approval in Setup. For later builds, keep the same Edge profile and extension directory. Update the files in place, reload the extension and refresh existing music tabs. Use Settings to revoke access, then **Connect again** in Setup to restore it. Keychain access can require approval when replacing a locally ad hoc signed app.
 
 ## Use the player
 
@@ -34,7 +34,7 @@ The current preview uses a local build. [GitHub Releases](../../releases) is the
 | Symptom | Action |
 | --- | --- |
 | Local connection unavailable | Quit any second copy and select Check again in Setup. |
-| No extension connection | Start Edge, check the extension is enabled in this profile, reload the music tab and request a fresh code. With no tab open the heartbeat can take 30 seconds. |
+| No extension connection | Start Edge, check the extension is enabled in this profile, reload the music tab and select Connect again in Setup if it is shown. With no tab open the heartbeat can take 30 seconds. |
 | Connected with no track | Open YouTube Music once, choose a track and check Edge’s play button. |
 | No library or playlist access | Check the active account in Edge. Retry after reconnecting. After an unconfirmed save, verify the playlist in Edge first. |
 | Missing queue, lyric timing or buttons | Check the corresponding view in Edge. Some data is only available while the website renders it. |
@@ -42,7 +42,7 @@ The current preview uses a local build. [GitHub Releases](../../releases) is the
 
 ## Privacy
 
-The extension runs in YouTube Music tabs and communicates with the app on IPv4 loopback. The app stores its pairing secret in Keychain. The extension stores its copy in local extension storage. A new pairing replaces the previous one. Control commands and state include the selected track, playback position, controls, queue, displayed lyrics and requested library metadata. The app expires inactive tab state.
+The extension runs in YouTube Music tabs and communicates with the app on IPv4 loopback. After you click Allow, the app gives the extension a secret. The app keeps it in Keychain and the extension in local extension storage. Revoking access discards it. Only the extension's fixed ID can ask, although another program running under your account could imitate it, so approve only a request you expect. Control commands and state include the selected track, playback position, controls, queue, displayed lyrics and requested library metadata. The app expires inactive tab state.
 
 Autocomplete and public artist and album lookups send queries directly to YouTube Music in a separate ephemeral session. Artwork comes from Google image hosts. Library and playlist operations run in the connected Edge tab using its signed-in session. Account credentials stay in the browser. A playlist addition, like or playback action changes the connected account or tab. Update checks contact GitHub manually or on launch when enabled. See [the release guide](docs/release.md) for extension permissions and distribution.
 

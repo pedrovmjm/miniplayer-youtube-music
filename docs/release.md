@@ -4,18 +4,18 @@ Build and test on the Mac architecture being distributed. Minimum deployment tar
 
 ## Edge Add-ons
 
-Run `STORE_ONLY=1 ./release.sh dist-store` with Node 22+ to validate versions, referenced paths, JavaScript and ZIP integrity. The archive contains the manifest at the root. For local development, load the unpacked folder created by `./build.sh`. For a store submission, use `Edge-Extension.zip` in Partner Center. Record the public listing URL only once assigned.
+Run `STORE_ONLY=1 ./release.sh dist-store` with Node 22+ to validate versions, referenced paths, JavaScript and ZIP integrity. The archive contains the manifest at the root. For local development, load the unpacked folder created by `./build.sh`. For a store submission, use `Edge-Extension.zip` in Partner Center. The script removes the development `key` from the store package. Once the store assigns an ID, add its `chrome-extension://` origin to `Pairing.extensionOrigins` and ship that app build, or the store extension cannot connect. Record the public listing URL only once assigned.
 
 The bridge needs the following permissions.
 
 | Permission | Purpose |
 | --- | --- |
 | YouTube Music site | Read displayed playback state and lyrics, control the active player, identify overlapping tabs, and request signed-in library metadata and playlist operations on the same origin. |
-| Loopback HTTP | Pair with the desktop player and exchange authenticated state and commands on the local Mac. |
-| Storage | Save a per-install pairing token and session-level tab ownership. |
+| Loopback HTTP | Connect to the desktop player and exchange authenticated state and commands on the local Mac. |
+| Storage | Save a per-install connection secret and session-level tab ownership. |
 | Alarms | Report that the extension is running while all music tabs are closed. |
 
-For the privacy disclosure, include the README privacy section. State that searches and library operations reach YouTube Music and updates reach GitHub. Do not include personal playlists, pairing codes or account screenshots in the listing. The store review, final link and upgrade from a published package are pending.
+For the privacy disclosure, include the README privacy section. State that searches and library operations reach YouTube Music and updates reach GitHub. Do not include personal playlists, account screenshots in the listing. The store review, final link and upgrade from a published package are pending.
 
 ## macOS
 
@@ -25,7 +25,7 @@ The update checker looks for a stable GitHub release tagged vMAJOR.MINOR.PATCH a
 
 ## Release acceptance
 
-On a clean Mac, copy the app from a stapled DMG to Applications and start it without developer tools. Pair the store extension, restart both clients and upgrade each independently. Check that settings and pairing survive. Revoke access, confirm reports stop and pair again. Confirm rejection of an invalid download, mismatched version, wrong signer and incompatible protocol. Record results for each OS and CPU in the roadmap before publishing.
+On a clean Mac, copy the app from a stapled DMG to Applications and start it without developer tools. Approve the store extension, restart both clients and upgrade each independently. Check that settings and pairing survive. Revoke access, confirm reports stop and connect again. Confirm rejection of an invalid download, mismatched version, wrong signer and incompatible protocol. Record results for each OS and CPU in the roadmap before publishing.
 
 
 ## Regenerate the previews
