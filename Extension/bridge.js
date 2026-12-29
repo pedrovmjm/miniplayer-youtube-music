@@ -69,7 +69,7 @@ async function routeCommand(command) {
 }
 
 // The app answers with a secret only after the user clicks Allow.
-let connecting;
+let connecting, approvalRetry;
 function connect() {
   connecting ??= (async () => {
     const response = await fetch("http://127.0.0.1:43827/connect", {
@@ -77,7 +77,16 @@ function connect() {
     });
     const token = await response.text();
     if (response.status === 200 && /^[a-f0-9]{64}$/.test(token)) {
+      clearTimeout(approvalRetry);
+      approvalRetry = undefined;
       await chrome.storage.local.set({ bridgeToken: token });
+      void syncAfterApproval().catch(() => {});
+    } else if (response.status === 202) {
+      // Ask again soon, so Allow takes effect without waiting for a tab or the alarm.
+      approvalRetry ??= setTimeout(() => {
+        approvalRetry = undefined;
+        void connect();
+      }, 1000);
     }
   })().catch(() => {}).finally(() => { connecting = undefined; });
   return connecting;
@@ -97,6 +106,17 @@ function musicTabs() {
 function requestReports(tabs) {
   for (const tab of tabs) {
     void chrome.tabs.sendMessage(tab.id, { type: "syncNow" }, { frameId: 0 }).catch(() => {});
+  }
+}
+
+// A tab opened before the extension was loaded or replaced cannot report. It may be
+// playing, so leave it alone and open a new one when no tab answers.
+async function syncAfterApproval() {
+  const tabs = await musicTabs();
+  const answered = await Promise.all(tabs.map(tab => tab.status === "loading" ||
+    chrome.tabs.sendMessage(tab.id, { type: "syncNow" }, { frameId: 0 }).then(() => true, () => false)));
+  if (!answered.includes(true)) {
+    await chrome.tabs.create({ url: "https://music.youtube.com/", active: false });
   }
 }
 
@@ -146,7 +166,10 @@ async function forwardState(message, tabId) {
     cache: "no-store",
     signal: AbortSignal.timeout(1500)
   });
-  if (response.status === 403) await connect(); // Revoked or replaced secret.
+  if (response.status === 403) { // Revoked or replaced secret.
+    await chrome.storage.local.remove("bridgeToken");
+    await connect();
+  }
   if (!response.ok) return "";
   if (tabId !== null) await chrome.storage.session.set({ ["player:" + tabId]: true });
   void listen();
