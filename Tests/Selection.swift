@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 
 @MainActor
 func runPlaybackTests() async {
+    runInputTests()
     let pairing = Pairing(persistent: false)
     let bridge = Bridge(pairing: pairing)
     let player = Player(bridge: bridge)
@@ -81,6 +83,9 @@ func runPlaybackTests() async {
     precondition(report(1, 300, true).isEmpty)
     precondition(report(3, 300, true, video: "replacement") == "seek:51")
     precondition(report(3, 300, true, video: "replacement").hasPrefix("volume:0.6"))
+    // That report still carried the old level; the next scroll must not fall back to it.
+    player.adjustVolume(0.01)
+    precondition(report(3, 300, true, video: "replacement").hasPrefix("volume:0.61"), "Scroll restarted from a stale level")
     let track = player.track!
     precondition(track.elapsed(at: track.seen.addingTimeInterval(5)) == 15)
     precondition(track.lyricIndex(at: track.seen.addingTimeInterval(10)) == 1)
@@ -208,6 +213,49 @@ func runPlaybackTests() async {
     print("PASS: Home and Search reuse the connected tab with and without a track")
     print("PASS: slowed tabs stay connected, closed tabs leave and missed wakes are kept")
     print("PASS: selection, late state, controls, pause, resume and simultaneous starts")
+}
+
+@MainActor
+private func runInputTests() {
+    _ = NSApplication.shared
+    let panel = FloatingPlayerPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    var moves = 0
+    panel.moveBubble = { _, _ in moves += 1 }
+    func optionLeft() {
+        let arrow = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option, .numericPad, .function],
+                                         timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: arrow,
+                                         charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 123)!)
+    }
+    let editor = NSTextView(frame: panel.contentView!.bounds)
+    panel.contentView!.addSubview(editor)
+    editor.string = "one two"
+    precondition(panel.makeFirstResponder(editor))
+    editor.setSelectedRange(NSRange(location: 7, length: 0))
+    optionLeft()
+    precondition(moves == 0 && editor.selectedRange().location == 4, "Option-Left did not move by word")
+    precondition(panel.makeFirstResponder(nil))
+    optionLeft()
+    precondition(moves == 1, "Option-Left did not move the player")
+    print("PASS: Option-Arrows edit focused text and otherwise move the player")
+
+    let view = DragSurface.DragView()
+    var steps: [Double] = []
+    view.surface.onScroll = { steps.append($0) }
+    func scroll(_ units: CGScrollEventUnit, _ amount: Int32) {
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
+                            wheel1: amount, wheel2: 0, wheel3: 0)!
+        view.scrollWheel(with: NSEvent(cgEvent: event)!)
+    }
+    scroll(.pixel, 2)
+    scroll(.pixel, -30)
+    scroll(.line, 1)
+    scroll(.line, -3)
+    precondition(steps.count == 4 && abs(steps[0] - 0.004) < 1e-9 && abs(steps[1] + 0.06) < 1e-9,
+                 "Trackpad volume is not proportional: \(steps)")
+    precondition(steps[2] == 0.05 && steps[3] == -0.05, "A wheel notch is not one step: \(steps)")
+    print("PASS: trackpad scrolling is proportional and a wheel notch is one step")
 }
 
 /// Serves the release asset from memory, so downloads never leave the machine.
