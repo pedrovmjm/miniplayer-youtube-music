@@ -1,7 +1,8 @@
-import Foundation
+import AppKit
 
 @MainActor
 func runPlaybackTests() async {
+    runInputTests()
     let pairing = Pairing(persistent: false)
     let bridge = Bridge(pairing: pairing)
     let player = Player(bridge: bridge)
@@ -137,6 +138,32 @@ func runPlaybackTests() async {
     print("PASS: seek, volume, progress, lyrics, stale likes and mode changes")
     print("PASS: Home and Search reuse the connected tab with and without a track")
     print("PASS: selection, late state, controls, pause, resume and simultaneous starts")
+}
+
+@MainActor
+private func runInputTests() {
+    _ = NSApplication.shared
+    let panel = FloatingPlayerPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    var moves = 0
+    panel.moveBubble = { _, _ in moves += 1 }
+    func optionLeft() {
+        let arrow = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option, .numericPad, .function],
+                                         timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: arrow,
+                                         charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 123)!)
+    }
+    let editor = NSTextView(frame: panel.contentView!.bounds)
+    panel.contentView!.addSubview(editor)
+    editor.string = "one two"
+    precondition(panel.makeFirstResponder(editor))
+    editor.setSelectedRange(NSRange(location: 7, length: 0))
+    optionLeft()
+    precondition(moves == 0 && editor.selectedRange().location == 4, "Option-Left did not move by word")
+    precondition(panel.makeFirstResponder(nil))
+    optionLeft()
+    precondition(moves == 1, "Option-Left did not move the player")
+    print("PASS: Option-Arrows edit focused text and otherwise move the player")
 }
 
 /// Serves the release asset from memory, so downloads never leave the machine.

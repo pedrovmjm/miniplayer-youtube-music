@@ -73,7 +73,8 @@ final class FloatingPlayerPanel: NSPanel {
         if event.type == .keyDown, flags.isEmpty,
            let editor = firstResponder as? NSTextView, !editor.hasMarkedText(),
            searchKey?(Int(event.keyCode)) == true { return }
-        if event.type == .keyDown, flags == .option, let moveBubble {
+        // A focused text field keeps Option-Arrows for moving by word.
+        if event.type == .keyDown, flags == .option, !(firstResponder is NSTextView), let moveBubble {
             switch Int(event.keyCode) {
             case kVK_LeftArrow: moveBubble(-24, 0); return
             case kVK_RightArrow: moveBubble(24, 0); return
