@@ -88,7 +88,12 @@ func runPlaybackTests() async {
     precondition(player.track?.liked == true, "Heart waited for Edge")
     report(3, 300, true, video: "replacement")
     precondition(player.track?.liked == true, "Stale report cleared the clicked heart")
-    precondition(bridge.handle("POST /wait" + host + "X-Music-Bridge: " + token + "\r\nX-Bridge-Version: 1", body: Data(), player: player).status == "wait")
+    let wait = "POST /wait" + host + "X-Music-Bridge: " + token + "\r\nX-Bridge-Version: 1"
+    let short = wait + "\r\nX-Bridge-Wait: short"
+    // The commands above found no parked request, so the next one collects the last wake.
+    precondition(bridge.handle(short, body: Data(), player: player).body == "3", "A wake without a listener was lost")
+    precondition(bridge.handle(short, body: Data(), player: player) == ("wait", "3"), "Wake delivered twice")
+    precondition(bridge.handle(wait, body: Data(), player: player) == ("wait", "20"), "Older extensions need the long wait")
     precondition(bridge.handle("POST /wait" + host, body: Data(), player: player).status == "403 Forbidden")
     report(3, 0, false)
     report(1, 0, false)
@@ -106,6 +111,22 @@ func runPlaybackTests() async {
     precondition(bridge.handle(header, body: empty, player: idle).status == "200 OK")
     precondition(idle.navigate(search), "Reuse even a tab with no track")
     precondition(bridge.handle(header, body: empty, player: idle).body == "navigate:4:" + search.absoluteString)
+    // A hidden tab may be late: it must stay usable past the old six second limit.
+    let slow = Player(bridge: bridge)
+    let paused4: [String: Any] = ["tab": 4, "title": "Paused", "videoID": "video_4", "playing": false]
+    let late = try! JSONSerialization.data(withJSONObject: paused4)
+    precondition(bridge.handle(header, body: late, player: slow).status == "200 OK")
+    try! await Task.sleep(for: .seconds(7))
+    precondition(slow.navigate(home), "Dropped a slowed tab")
+    precondition(slow.track?.title == "Paused")
+    slow.send("toggle")
+    precondition(bridge.handle(short, body: Data(), player: slow) == ("200 OK", "4"))
+    precondition(bridge.handle(header, body: late, player: slow).body == "navigate:4:" + home.absoluteString)
+    precondition(bridge.handle(header, body: late, player: slow).body == "toggle")
+    // A closed tab disappears without waiting for that limit.
+    let closed = Data(#"{"type":"closed","tab":null,"closed":4}"#.utf8)
+    precondition(bridge.handle(header, body: closed, player: slow).status == "200 OK")
+    precondition(slow.track == nil && !slow.hasTab && !slow.navigate(home), "Kept a closed tab")
     precondition(pairing.revoke())
     precondition(bridge.handle(header, body: empty, player: idle).status == "403 Forbidden")
     precondition(pairing.connect() == nil && pairing.blocked, "Revocation must not prompt again")
@@ -136,6 +157,7 @@ func runPlaybackTests() async {
     print("PASS: pairing, revocation, protocol rejection and version checks")
     print("PASS: seek, volume, progress, lyrics, stale likes and mode changes")
     print("PASS: Home and Search reuse the connected tab with and without a track")
+    print("PASS: slowed tabs stay connected, closed tabs leave and missed wakes are kept")
     print("PASS: selection, late state, controls, pause, resume and simultaneous starts")
 }
 

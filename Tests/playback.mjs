@@ -12,6 +12,7 @@ const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 let navigation = "";
 let command = "";
 let snapshot;
+let slow, closedTab;
 let connectOrigin = "";
 const server = createServer((req, res) => {
   if (req.url === "/connect") {
@@ -28,6 +29,8 @@ const server = createServer((req, res) => {
     req.on("data", chunk => chunks.push(chunk));
     req.on("end", () => {
       const report = JSON.parse(Buffer.concat(chunks));
+      if (report.type === "closed") closedTab = report.closed;
+      if (report.title === "S") slow = { tab: report.tab, count: (slow?.count ?? 0) + 1 };
       if (report.title !== "C") return res.end("");
       assert.ok(Number.isInteger(report.tab));
       snapshot = report;
@@ -37,6 +40,7 @@ const server = createServer((req, res) => {
     });
     return;
   }
+  if (req.url === "/wait") return setTimeout(() => res.end(""), 500);
   res.setHeader("Content-Type", "text/html");
   res.end('<button id="start">Play</button><span id="state">Paused</span>' +
     '<ytmusic-player-bar><a href="/watch?v=test" class="title">Test</a>' +
@@ -136,6 +140,8 @@ document.body.addEventListener("yt-navigate", event => {
   if (endpoint.browseEndpoint?.browseId === "FEmusic_home") history.pushState({}, "", "/");
 });
 document.title = name;
+// A hidden tab whose timer never fires while the test runs.
+if (name === "S") globalThis.setInterval = () => 0;
 `);
 const edge = spawn("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", [
   "--headless=new", "--no-first-run", "--no-default-browser-check",
@@ -312,6 +318,14 @@ try {
   await delay(1200);
   assert.deepEqual(await Promise.all([a(state), b(state), c(state)]), ["Playing", "Paused", "Paused"]);
   process.stdout.write("PASS: only the last of three tabs plays after the delayed reply and polling.\n");
+
+  await tab(port, "S");
+  await until(() => slow?.count >= 4, 10000);
+  process.stdout.write("PASS: a tab without a working timer keeps reporting when asked.\n");
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
+  await fetch(`http://127.0.0.1:${port}/json/close/${targets.find(t => t.title === "S").id}`);
+  await until(() => closedTab === slow.tab, 3000);
+  process.stdout.write("PASS: closing a player tab is reported.\n");
 } finally {
   for (const ws of sockets) ws.close();
   const exited = new Promise(resolve => edge.once("exit", resolve));
