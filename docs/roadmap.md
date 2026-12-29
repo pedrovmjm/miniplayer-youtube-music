@@ -1,6 +1,6 @@
 # Roadmap and verification
 
-[Issue #44](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/44) tracks 35 open delivery issues. Priorities belong to each milestone. There are 11 P0 (essential), 17 P1 (high), six P2 (medium) and one P3 (optional). The relationships below are engineering dependencies inferred from the acceptance criteria. The right side of an arrow identifies work that uses the feature. GitHub issues retain their original state.
+[Issue #44](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/44) tracks 35 open delivery issues. Priorities belong to each milestone. There are 11 P0 (essential), 17 P1 (high), six P2 (medium) and one P3 (optional). The relationships below are engineering dependencies inferred from the acceptance criteria. The right side of an arrow identifies work that uses the feature. Issues #9–35, #39 and #40 were closed with [pull request #45](https://github.com/pedrovmjm/miniplayer-youtube-music/pull/45); their remaining checks below still apply. #36–38 and #41–43 stay open.
 
 The four closed regressions cover inline albums (#1), autocomplete (#2), multi-tab playback (#3) and keyboard and VoiceOver access (#4). The baseline includes these fixes. Catalog tests cover the first two, and the isolated Edge profile exercises the third. VoiceOver needs a human walkthrough.
 
