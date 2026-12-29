@@ -168,9 +168,12 @@ struct PlayerView: View {
                             }
                         }
                 }.accessibilityLabel(expanded ? "Return to mini player" : "Expand player")
+                    // The surface tells a click from a drag. The button stays for keyboard and VoiceOver.
+                    .overlay { DragSurface(onClick: { player.setMode(expanded ? .mini : .expanded) }).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 3) {
                     if let track {
                         Text(track.title).font(.headline).lineLimit(expanded ? 2 : 1)
+                            .overlay { DragSurface().accessibilityHidden(true) }
                         Button(track.artist) { results.openArtist(id: track.artistID, title: track.artist) }
                             .disabled(track.artist.isEmpty).lineLimit(1).foregroundStyle(.secondary)
                         if expanded, let album = track.albumTitle, !album.isEmpty {
@@ -206,6 +209,8 @@ struct PlayerView: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 18).padding(.vertical, 13)
         .frame(width: player.panelSize.width, height: player.panelSize.height, alignment: .top)
+        // Whatever no control covers moves the window.
+        .background(DragSurface().accessibilityHidden(true))
     }
 
     private func icon(_ symbol: String, _ label: String, size: CGSize = CGSize(width: 26, height: 26),

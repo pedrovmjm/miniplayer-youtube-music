@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 @MainActor
 func runPlaybackTests() async {
@@ -125,6 +125,28 @@ func runPlaybackTests() async {
     player.setMode(.bubble)
     player.setMode(.expanded)
     precondition(player.query == "test" && player.panelSize == expandedPanelSize)
+    for mode in [PlayerMode.mini, .expanded] {
+        player.setMode(mode)
+        let size = player.panelSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: PlayerView(player: player, results: player.results))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try? await Task.sleep(for: .milliseconds(200))
+        // Points are measured from the top left of the panel.
+        func drags(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            host.hitTest(NSPoint(x: x, y: size.height - y)) is DragSurface.DragView
+        }
+        let art: CGFloat = mode == .mini ? 56 : 96
+        precondition(drags(18 + art / 2, 13 + art / 2), "Artwork does not drag")
+        precondition(stride(from: 13, to: 13 + art, by: 1).contains { drags(18 + art + 14, $0) }, "Title does not drag")
+        precondition(drags(8, size.height / 2) && drags(size.width / 2, size.height - 5), "Empty space does not drag")
+        precondition(!drags(size.width - 31, 13 + art / 2), "Collapse button became a drag handle")
+        window.close()
+    }
+    player.setMode(.expanded)
     let idle = Player(bridge: bridge)
     precondition(!idle.navigate(home), "First launch must allow opening Edge")
     let empty = Data(#"{"tab":4,"title":""}"#.utf8)
@@ -160,6 +182,7 @@ func runPlaybackTests() async {
     print("PASS: local signed bundle, wrong release, missing download and modified package")
     print("PASS: pairing, revocation, protocol rejection and version checks")
     print("PASS: consecutive skips, immediate Play/Pause and hover controls that fit the bubble")
+    print("PASS: mini and expanded drag by artwork, title and empty space")
     print("PASS: seek, volume, progress, lyrics, stale likes and mode changes")
     print("PASS: Home and Search reuse the connected tab with and without a track")
     print("PASS: selection, late state, controls, pause, resume and simultaneous starts")
