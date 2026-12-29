@@ -82,6 +82,9 @@ func runPlaybackTests() async {
     precondition(report(1, 300, true).isEmpty)
     precondition(report(3, 300, true, video: "replacement") == "seek:51")
     precondition(report(3, 300, true, video: "replacement").hasPrefix("volume:0.6"))
+    // That report still carried the old level; the next scroll must not fall back to it.
+    player.adjustVolume(0.01)
+    precondition(report(3, 300, true, video: "replacement").hasPrefix("volume:0.61"), "Scroll restarted from a stale level")
     let track = player.track!
     precondition(track.elapsed(at: track.seen.addingTimeInterval(5)) == 15)
     precondition(track.lyricIndex(at: track.seen.addingTimeInterval(10)) == 1)
@@ -164,6 +167,23 @@ private func runInputTests() {
     optionLeft()
     precondition(moves == 1, "Option-Left did not move the player")
     print("PASS: Option-Arrows edit focused text and otherwise move the player")
+
+    let view = DragSurface.DragView()
+    var steps: [Double] = []
+    view.surface.onScroll = { steps.append($0) }
+    func scroll(_ units: CGScrollEventUnit, _ amount: Int32) {
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
+                            wheel1: amount, wheel2: 0, wheel3: 0)!
+        view.scrollWheel(with: NSEvent(cgEvent: event)!)
+    }
+    scroll(.pixel, 2)
+    scroll(.pixel, -30)
+    scroll(.line, 1)
+    scroll(.line, -3)
+    precondition(steps.count == 4 && abs(steps[0] - 0.004) < 1e-9 && abs(steps[1] + 0.06) < 1e-9,
+                 "Trackpad volume is not proportional: \(steps)")
+    precondition(steps[2] == 0.05 && steps[3] == -0.05, "A wheel notch is not one step: \(steps)")
+    print("PASS: trackpad scrolling is proportional and a wheel notch is one step")
 }
 
 /// Serves the release asset from memory, so downloads never leave the machine.

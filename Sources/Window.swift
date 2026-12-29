@@ -53,7 +53,9 @@ struct DragSurface: NSViewRepresentable {
         override func scrollWheel(with event: NSEvent) {
             guard let adjust = surface.onScroll, start == nil, event.momentumPhase.isEmpty,
                   event.scrollingDeltaY != 0 else { return }
-            adjust(event.scrollingDeltaY > 0 ? 0.05 : -0.05)
+            // Trackpads report points, many times per gesture; a wheel notch is one 5% step.
+            adjust(event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.002
+                   : event.scrollingDeltaY > 0 ? 0.05 : -0.05)
         }
     }
 }

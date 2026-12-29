@@ -114,6 +114,7 @@ final class Player: ObservableObject {
         let sent = Date()
     }
     private var commands: [Command] = []
+    private var requestedVolume: (level: Double, sent: Date)?
     private var expectedLike: (video: String, liked: Bool, until: Date)?
     private var timer: Timer?
     private var openingMusicUntil = Date.distantPast
@@ -144,7 +145,9 @@ final class Player: ObservableObject {
     func requestVolume() { if mode == .bubble { setMode(.mini) }; volumeOpen = true }
     func adjustVolume(_ delta: Double) {
         guard let level = track?.volume else { return }
-        send("volume:" + String(min(1, max(0, (pendingVolume ?? level) + delta))))
+        // Edge reports the old level for a moment after taking a command; build on what was last asked.
+        let recent = requestedVolume.flatMap { Date().timeIntervalSince($0.sent) < 1 ? $0.level : nil }
+        send("volume:" + String(min(1, max(0, (pendingVolume ?? recent ?? level) + delta))))
     }
     var pendingVolume: Double? {
         guard let pending = commands.last(where: { $0.action.hasPrefix("volume:") }) else { return nil }
@@ -171,6 +174,7 @@ final class Player: ObservableObject {
             commands.removeAll { $0.action.hasPrefix(prefix) }
         }
         commands.append(Command(tab: target, video: catalog ? nil : track?.videoID, action: command))
+        if command.hasPrefix("volume:"), let level = Double(command.dropFirst(7)) { requestedVolume = (level, Date()) }
         if action == "like", let video = track?.videoID, let liked = track?.liked {
             expectedLike = (video, !liked, Date().addingTimeInterval(3))
             track?.liked = !liked
