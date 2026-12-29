@@ -157,6 +157,15 @@ func runPlaybackTests() async {
         window.close()
     }
     player.setMode(.expanded)
+    // A listed track travels as a navigation, which carries its list to any extension version.
+    let listed = Player(bridge: bridge)
+    try! listed.start()
+    let empty5 = Data(#"{"tab":5,"title":""}"#.utf8)
+    precondition(bridge.handle(header, body: empty5, player: listed).status == "200 OK")
+    let track5 = MusicItem(kind: .song, key: "song_1", title: "First", subtitle: "", list: "PL_test")
+    listed.results.choose(track5)
+    precondition(bridge.handle(header, body: empty5, player: listed).body
+                 == "navigate:5:https://music.youtube.com/watch?v=song_1&list=PL_test")
     let idle = Player(bridge: bridge)
     precondition(!idle.navigate(home), "First launch must allow opening Edge")
     let empty = Data(#"{"tab":4,"title":""}"#.utf8)

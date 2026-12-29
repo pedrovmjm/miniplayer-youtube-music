@@ -139,6 +139,11 @@ media.pause = () => update(false);
 document.querySelector("#start").onclick = () => media.play();
 document.body.addEventListener("yt-navigate", event => {
   const endpoint = event.detail.endpoint;
+  if (endpoint.watchEndpoint) {
+    const { videoId, playlistId } = endpoint.watchEndpoint;
+    document.body.dataset.watch = videoId + " " + playlistId;
+    history.pushState({}, "", "/watch?" + new URLSearchParams({ v: videoId, list: playlistId }));
+  }
   if (endpoint.searchEndpoint) history.pushState({}, "", "/search?" + new URLSearchParams({ q: endpoint.searchEndpoint.query }));
   if (endpoint.browseEndpoint?.browseId === "FEmusic_home") history.pushState({}, "", "/");
 });
@@ -245,6 +250,12 @@ try {
     assert.equal(await b(state), "Paused");
   }
   process.stdout.write("PASS: Home, Search and Home reused C with no new tab or player reset.\n");
+  navigation = origin + "/watch?v=song_1&list=PL_test";
+  await until(async () => await c("document.body.dataset.watch") === "song_1 PL_test", 6000);
+  await delay(1750);
+  assert.deepEqual(await pages(), original);
+  assert.equal(await c(state), "Playing", "Choosing a listed track reloaded the document");
+  process.stdout.write("PASS: a listed track opens with its album or playlist in the same tab.\n");
   async function send(action) {
     command = action;
     await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
