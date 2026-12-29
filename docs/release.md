@@ -2,9 +2,9 @@
 
 Build and test on the Mac architecture being distributed. Minimum deployment target is macOS 14. Compile with the macOS 26 SDK or later. The arm64 build and x86_64 build use separate filenames. Run the tests on each architecture before declaring support.
 
-## Edge Add-ons
+## Edge extension
 
-Run `STORE_ONLY=1 ./release.sh dist-store` with Node 22+ to validate versions, referenced paths, JavaScript and ZIP integrity. The archive contains the manifest at the root. For local development, load the unpacked folder created by `./build.sh`. For a store submission, use `Edge-Extension.zip` in Partner Center with the [listing text and review answers](store-listing.md). The script removes the development `key` from the store package. Once the store assigns an ID, add its `chrome-extension://` origin to `Pairing.extensionOrigins` and ship that app build, or the store extension cannot connect. Record the public listing URL only once assigned.
+The extension is not published on Edge Add-ons. Users load it unpacked, from the folder `./build.sh` creates or from `Edge-Extension.zip`. Run `EXTENSION_ONLY=1 ./release.sh dist-extension` with Node 22+ to validate versions, referenced paths, JavaScript and ZIP integrity. The archive keeps the manifest `key`, which fixes the extension ID the app accepts.
 
 The bridge needs the following permissions.
 
@@ -15,7 +15,7 @@ The bridge needs the following permissions.
 | Storage | Save a per-install connection secret and session-level tab ownership. |
 | Alarms | Report that the extension is running while all music tabs are closed. |
 
-For the privacy disclosure, include the README privacy section. State that searches and library operations reach YouTube Music and updates reach GitHub. Do not include personal playlists, account screenshots in the listing. The store review, final link and upgrade from a published package are pending.
+The [privacy policy](privacy.md) describes what these permissions are used for.
 
 ## Continuous integration
 
@@ -29,7 +29,7 @@ The update checker looks for a stable GitHub release tagged vMAJOR.MINOR.PATCH a
 
 ## Release acceptance
 
-On a clean Mac, copy the app from a stapled DMG to Applications and start it without developer tools. Approve the store extension, restart both clients and upgrade each independently. Check that settings and pairing survive. Revoke access, confirm reports stop and connect again. Confirm rejection of an invalid download, mismatched version, wrong signer and incompatible protocol. Record results for each OS and CPU in the roadmap before publishing.
+On a clean Mac, copy the app from a stapled DMG to Applications and start it without developer tools. Load the unpacked extension, restart both clients and upgrade each independently. Check that settings and pairing survive. Revoke access, confirm reports stop and connect again. Confirm rejection of an invalid download, mismatched version, wrong signer and incompatible protocol. Record results for each OS and CPU in the roadmap before publishing.
 
 
 ## Regenerate the previews

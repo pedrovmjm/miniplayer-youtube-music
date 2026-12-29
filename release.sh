@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stage and validate a store submission, or sign and notarize a release.
+# Package the extension, or also sign and notarize a release of the app.
 set -eu
 cd "$(dirname "$0")"
 destination=${1:-dist-release}
@@ -27,15 +27,10 @@ for (const file of [manifest.background.service_worker,
 }
 JS
 for file in "$bridge"/*.js; do node --check "$file"; done
-# The store assigns its own ID, so its package leaves out the development key.
-ditto "$bridge" "$stage/store"
-node -e 'const fs = require("node:fs"), file = process.argv[1];
-const manifest = JSON.parse(fs.readFileSync(file));
-delete manifest.key;
-fs.writeFileSync(file, JSON.stringify(manifest, null, 2))' "$stage/store/manifest.json"
-ditto -c -k --norsrc "$stage/store" "$stage/output/Edge-Extension.zip"
+# Keeps the manifest key: the app only accepts the extension ID it pins.
+ditto -c -k --norsrc "$bridge" "$stage/output/Edge-Extension.zip"
 unzip -tq "$stage/output/Edge-Extension.zip"
-if [ "${STORE_ONLY:-0}" = 1 ]; then
+if [ "${EXTENSION_ONLY:-0}" = 1 ]; then
     mv "$stage/output" "$destination"
     exit 0
 fi

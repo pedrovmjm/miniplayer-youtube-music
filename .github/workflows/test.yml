@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 24
       - run: NATIVE_OUT=native ./test.sh
-      - run: STORE_ONLY=1 ./release.sh dist-store
+      - run: EXTENSION_ONLY=1 ./release.sh dist-extension
       # tar keeps the executable bits that artifacts drop.
       - run: tar -cf native.tar native/catalog native/preferences native/Miniplayer.app
       - uses: actions/upload-artifact@v4

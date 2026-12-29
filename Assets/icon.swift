@@ -1,4 +1,4 @@
-// Regenerates the app, extension and store icons: swift Assets/icon.swift (from the repository root).
+// Regenerates the app and extension icons: swift Assets/icon.swift (from the repository root).
 import AppKit
 
 func png(_ size: Int, to path: String) {
@@ -33,7 +33,6 @@ func png(_ size: Int, to path: String) {
 }
 
 for size in [16, 32, 48, 128] { png(size, to: "Extension/icon\(size).png") }
-png(300, to: "Assets/store-logo.png")
 let set = NSTemporaryDirectory() + UUID().uuidString + ".iconset"
 try! FileManager.default.createDirectory(atPath: set, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {

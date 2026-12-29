@@ -1,6 +1,6 @@
 # Roadmap and verification
 
-[Issue #44](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/44) tracks 35 open delivery issues. Priorities belong to each milestone. There are 11 P0 (essential), 17 P1 (high), six P2 (medium) and one P3 (optional). The relationships below are engineering dependencies inferred from the acceptance criteria. The right side of an arrow identifies work that uses the feature. Issues #9–35, #39 and #40 were closed with [pull request #45](https://github.com/pedrovmjm/miniplayer-youtube-music/pull/45); their remaining checks below still apply. #36–38 and #41–43 stay open.
+[Issue #44](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/44) tracks 35 open delivery issues. Priorities belong to each milestone. There are 11 P0 (essential), 17 P1 (high), six P2 (medium) and one P3 (optional). The relationships below are engineering dependencies inferred from the acceptance criteria. The right side of an arrow identifies work that uses the feature. Issues #9–35, #39 and #40 were closed with [pull request #45](https://github.com/pedrovmjm/miniplayer-youtube-music/pull/45); their remaining checks below still apply. #36, #37 and #41–43 stay open. #38 was closed as not planned.
 
 The four closed regressions cover inline albums (#1), autocomplete (#2), multi-tab playback (#3) and keyboard and VoiceOver access (#4). The baseline includes these fixes. Catalog tests cover the first two, and the isolated Edge profile exercises the third. VoiceOver needs a human walkthrough.
 
@@ -35,19 +35,19 @@ The four closed regressions cover inline albums (#1), autocomplete (#2), multi-t
 | [#35](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/35) | v0.6 | P3 | Add a sleep timer | #3, #28 | Countdown and pause-only command. Native tests and Edge fixture cover expiry. |
 | [#36](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/36) | v1.0 | P0 | Keep app and extension pairing across updates | #14 → #37–42 | One-click approval, Keychain, authenticated reports and revocation. Tests use ephemeral secrets. Verify signed upgrades. |
 | [#37](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/37) | v1.0 | P0 | Ship a signed and notarized macOS disk image | #36 → #41–43 | Local app and release script ready. Developer ID, notarization and clean-machine DMG install pending. |
-| [#38](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/38) | v1.0 | P0 | Distribute the bridge through Microsoft Edge Add-ons | #36 → #39–43 | Manifest, ZIP and permission rationale ready. Store submission, listing link and published upgrade pending. |
+| [#38](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/38) | v1.0 | P0 | Distribute the bridge through Microsoft Edge Add-ons | #36 → #39–43 | Closed as not planned. The extension is loaded unpacked. |
 | [#39](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/39) | v1.0 | P0 | Guide first launch through connection and playback checks | #36, #38, #40 | Setup window, approval prompt, open actions, state and transport. First-run walkthrough on clean Mac pending. |
 | [#40](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/40) | v1.0 | P0 | Diagnose connection failures and offer recovery actions | #36 → #39, #41 | Loopback, heartbeat, network, Edge and track diagnostics. Test live reconnection and version mismatch. |
 | [#41](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/41) | v1.0 | P0 | Verify release compatibility and end-to-end playback | #9–40 → release | Automated checks and preview captured on one OS. Remaining manual matrix below. |
 | [#42](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/42) | v1.0 | P1 | Deliver automatic app updates with compatibility checks | #36–38, #41 | Opt-in launch checks and manual checks. Downloads require matching signatures, build version, identifier and bridge protocol. App replacement is manual. A matching ad hoc bundle passed. Missing, altered and wrong-version candidates were rejected. Developer ID upgrades pending. |
-| [#43](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/43) | v1.0 | P1 | Publish installation, troubleshooting and demo guides | #15, #20, #37–41 | Source guide, troubleshooting, privacy, screenshots and animated walkthrough. Public installation and store URLs depend on publication. |
+| [#43](https://github.com/pedrovmjm/miniplayer-youtube-music/issues/43) | v1.0 | P1 | Publish installation, troubleshooting and demo guides | #15, #20, #37–41 | Source guide, troubleshooting, privacy, screenshots and animated walkthrough. The public download URL depends on publication. |
 
 ## Integration order
 
 1. Start with #14 for the app boundaries. Build tab-bound state and command handling once for #9–11. This also provides the pause command for #35 and the progress data for #17 and #22.
 2. Integrate the window and catalog work in parallel. #13 and #18 define the anchor used by #31. #12 keeps the search snapshot used by #23–26. #15 supplies the space for #20–22.
-3. Use #28 to expose #29–35. Use #36 to test first-run setup and recovery in parallel with packaging. #37 and #38 are independent distribution channels.
-4. Gate release on #41, then validate the #42 upgrade against an actual signed version. Add the verified download and store URLs to #43.
+3. Use #28 to expose #29–35. Use #36 to test first-run setup and recovery in parallel with packaging. #37 is the app's distribution channel. The extension ships with the source.
+4. Gate release on #41, then validate the #42 upgrade against an actual signed version. Add the verified download URL to #43.
 
 ## Validation record
 
@@ -56,9 +56,11 @@ Run `./test.sh` on a Mac with Edge and Node 22 or newer. The native suites exerc
 | Environment | Result |
 | --- | --- |
 | macOS 27.2.1, arm64, SDK 27.3 | Native build and ad hoc signature verification passed. Swift and Node suites passed. Edge playback, navigation and handoff passed with fixtures. |
-| macOS 14, 15, 26 | Untested at runtime. macOS 14 is the compiler deployment target. |
-| Intel, multiple physical displays, signed-in YouTube Music | Untested. |
-| Signed Mac upgrade and published Edge upgrade | Pending release credentials and published builds. |
+| GitHub Actions, macOS 26, arm64 and x86_64 | Build, Swift and Node suites and Edge fixtures passed at 6a9e62a. |
+| GitHub Actions, macOS 15, arm64 and x86_64 | The binaries built on macOS 26 and the Edge fixtures passed at 6a9e62a. |
+| macOS 14 | Untested at runtime. It is the compiler deployment target. |
+| Physical Intel Mac, multiple physical displays, signed-in YouTube Music | Untested. |
+| Signed Mac upgrade | Pending release credentials and published builds. |
 
 ## Manual regression checklist
 
