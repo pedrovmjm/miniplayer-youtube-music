@@ -9,6 +9,12 @@ const requests = [];
 const routed = [];
 let alarm, receive, remove, command = "";
 const session = {};
+const opened = [];
+const deaf = new Set();
+// Approval retries run only when the test fires them.
+let retry;
+const setTimer = fn => { retry = fn; return 1; };
+const clearTimer = () => { retry = undefined; };
 let tabs = [];
 let connectStatus = 202;
 let stateStatus = 200;
@@ -19,7 +25,8 @@ const chrome = {
   storage: { local: {
     setAccessLevel: options => assert.equal(options.accessLevel, "TRUSTED_CONTEXTS"),
     get: async key => ({ [key]: storage[key] }),
-    set: async values => Object.assign(storage, values)
+    set: async values => Object.assign(storage, values),
+    remove: async key => delete storage[key]
   }, session: {
     get: async key => ({ [key]: session[key] }),
     set: async values => Object.assign(session, values),
@@ -32,7 +39,11 @@ const chrome = {
       return tabs;
     },
     update: async (id, options) => routed.push([id, options.active]),
-    sendMessage: async (id, message, options) => routed.push([id, message.type, message.url, options.frameId])
+    create: async options => opened.push({ ...options }),
+    sendMessage: async (id, message, options) => {
+      if (deaf.has(id)) throw new Error("Receiving end does not exist.");
+      routed.push([id, message.type, message.url, options.frameId]);
+    }
   },
   alarms: {
     create: (name, options) => {
@@ -62,14 +73,44 @@ const fetch = async (url, request) => {
     : new Response(command, { status: stateStatus });
 };
 const script = await readFile(new URL("../Extension/bridge.js", import.meta.url), "utf8");
-runInNewContext(script, { chrome, fetch, AbortSignal, URL }, { filename: "bridge.js" });
+runInNewContext(script, { chrome, fetch, AbortSignal, URL, setTimeout: setTimer, clearTimeout: clearTimer },
+  { filename: "bridge.js" });
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 const heartbeat = () => alarm({ name: "heartbeat" });
 await installed();
 assert.equal(storage.bridgeToken, undefined, "Stored a secret before approval");
-connectStatus = 200;
-await installed();
+assert.ok(retry, "Did not ask again while approval is pending");
+retry(); // The user has not clicked yet.
+await settle();
+assert.ok(retry, "Stopped asking while approval is pending");
+assert.deepEqual(opened, []);
+connectStatus = 200; // Allow.
+retry();
+await settle();
 assert.equal(storage.bridgeToken, token);
+assert.equal(retry, undefined, "Kept asking after approval, which would prompt again");
+assert.deepEqual(opened.splice(0), [{ url: origin + "/", active: false }], "No music tab to sync with");
+
+const approve = async () => {
+  delete storage.bridgeToken;
+  await installed();
+  await settle();
+};
+tabs = [{ id: 7 }, { id: 9 }];
+deaf.add(7);
+await approve();
+assert.deepEqual(opened, [], "Opened a tab although one already reports");
+assert.deepEqual(routed.splice(0).map(r => r.slice(0, 2)), [[9, "syncNow"]]);
+deaf.add(9);
+await approve();
+assert.deepEqual(opened.splice(0), [{ url: origin + "/", active: false }], "Unreachable tabs need a new one");
+assert.deepEqual(routed, [], "Touched a tab that cannot report");
+tabs = [{ id: 7, status: "loading" }];
+await approve();
+assert.deepEqual(opened, [], "Opened a second tab while one is loading");
+deaf.clear();
+tabs = [];
 for (const { url, request } of requests.splice(0)) {
   assert.equal(url, local + "/connect");
   assert.equal(request.method, "POST");
@@ -90,7 +131,6 @@ await heartbeat();
 assert.deepEqual(takeReport(), { type: "heartbeat", tab: null });
 tabs = [{ id: 7 }, { id: 9 }];
 await heartbeat();
-const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 await settle();
 assert.deepEqual(routed.splice(0).map(r => r.slice(0, 2)), [[7, "syncNow"], [9, "syncNow"]]);
 const report = { type: "player", playing: false, tab: 900, title: "Track", position: 12, volume: 0.25 };
