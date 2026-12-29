@@ -51,6 +51,19 @@ enum Shortcut: String, CaseIterable, Codable {
     case like = "Like or unlike"
     case volume = "Volume"
     case queue = "Up Next"
+    case playPause = "Play or pause"
+    case next = "Next track"
+    case previous = "Previous track"
+
+    // Playback shortcuts go straight to the player, so they leave a hidden panel hidden.
+    var playbackCommand: String? {
+        switch self {
+        case .playPause: "toggle"
+        case .next: "next"
+        case .previous: "previous"
+        default: nil
+        }
+    }
 }
 
 struct BindingKey: Codable, Equatable {

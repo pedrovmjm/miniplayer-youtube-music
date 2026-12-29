@@ -76,7 +76,7 @@ This creates `dist/Miniplayer.app` and `dist/Edge Extension`. The build targets 
 | Command–Shift–P | Add the selected song to a playlist |
 | Escape | Dismiss results, then return to your previous app |
 
-Only the focus shortcut is assigned by default. In Settings, under **Shortcuts**, you can change it and assign global keys to show or hide, expand or collapse, search, like, volume and Up Next.
+Only the focus shortcut is assigned by default. In Settings, under **Shortcuts**, you can change it and assign global keys to show or hide, expand or collapse, search, like, volume, Up Next, play or pause, next track and previous track. The playback keys control the music without showing a hidden player.
 
 ## Update
 

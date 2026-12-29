@@ -311,6 +311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if player.track?.liked != nil { player.send("like") }
         case .volume: show(); player.requestVolume()
         case .queue: show(); player.requestQueue()
+        case .playPause, .next, .previous:
+            if let command = action.playbackCommand { player.send(command) }
         }
     }
 
