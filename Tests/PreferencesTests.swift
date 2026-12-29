@@ -6,8 +6,9 @@ struct PreferencesTests {
         testPlacement()
         testCountdown()
         testPersistence()
+        testPlaybackShortcuts()
         testAccent()
-        print("PASS: snapping, anchors, display changes, timer expiry, preferences, reset and artwork contrast")
+        print("PASS: snapping, anchors, display changes, timer expiry, preferences, reset, playback shortcuts and artwork contrast")
     }
 
     static func testPlacement() {
@@ -30,6 +31,24 @@ struct PreferencesTests {
         precondition(other.restore(size: expandedPanelSize, in: small) == small)
         let oversized = CGRect(x: 500, y: 600, width: 800, height: 700)
         precondition(Placement.clamp(oversized, to: small) == small)
+    }
+
+    static func testPlaybackShortcuts() {
+        let playback: [Shortcut] = [.playPause, .next, .previous]
+        precondition(playback.compactMap(\.playbackCommand) == ["toggle", "next", "previous"])
+        precondition(Shortcut.allCases.filter { $0.playbackCommand != nil } == playback)
+        precondition(playback.allSatisfy { BindingKey.standard[$0] == nil }, "Playback keys must start unassigned")
+        let suite = "shortcut-tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = Preferences(defaults: defaults)
+        for (index, action) in playback.enumerated() {
+            prefs.bindings[action] = BindingKey(code: UInt32(index), flags: 1, name: action.rawValue)
+        }
+        let restored = Preferences(defaults: defaults)
+        precondition(restored.bindings == prefs.bindings && restored.bindings.count == 4)
+        restored.reset()
+        precondition(restored.bindings == BindingKey.standard)
     }
 
     static func testAccent() {

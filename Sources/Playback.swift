@@ -27,17 +27,18 @@ struct Track {
     let videoID, title, artist: String
     let artistID, albumID, albumTitle: String?
     let artwork: URL?
-    let playing: Bool
+    var playing: Bool
     let startedAt: Double
     let canToggle, canNext, canPrevious, canSeek, muted, canRadio: Bool
-    let position, duration: Double
+    var position: Double
+    let duration: Double
     let volume: Double?
     var liked: Bool?
     let shuffle: Bool?
     let repeatMode: String?
     let queue: [QueueEntry]
     let lyrics: [LyricLine]
-    let seen = Date()
+    var seen = Date()
 
     init(_ state: PlayerReport) {
         videoID = state.videoID ?? ""
@@ -114,7 +115,9 @@ final class Player: ObservableObject {
         let sent = Date()
     }
     private var commands: [Command] = []
+    private var requestedVolume: (level: Double, sent: Date)?
     private var expectedLike: (video: String, liked: Bool, until: Date)?
+    private var expectedPlaying: (video: String, playing: Bool, position: Double, at: Date)?
     private var timer: Timer?
     private var openingMusicUntil = Date.distantPast
     var lastConnection: Date?
@@ -146,7 +149,9 @@ final class Player: ObservableObject {
     func requestVolume() { if mode == .bubble { setMode(.mini) }; volumeOpen = true }
     func adjustVolume(_ delta: Double) {
         guard let level = track?.volume else { return }
-        send("volume:" + String(min(1, max(0, (pendingVolume ?? level) + delta))))
+        // Edge reports the old level for a moment after taking a command; build on what was last asked.
+        let recent = requestedVolume.flatMap { Date().timeIntervalSince($0.sent) < 1 ? $0.level : nil }
+        send("volume:" + String(min(1, max(0, (pendingVolume ?? recent ?? level) + delta))))
     }
     var pendingVolume: Double? {
         guard let pending = commands.last(where: { $0.action.hasPrefix("volume:") }) else { return nil }
@@ -155,6 +160,7 @@ final class Player: ObservableObject {
 
     func start() throws {
         results.send = { [weak self] in self?.send($0) }
+        results.open = { [weak self] in self?.openInEdge($0) }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         try bridge.start(player: self)
     }
@@ -172,7 +178,18 @@ final class Player: ObservableObject {
             let prefix = command.prefix(while: { $0 != ":" }) + ":"
             commands.removeAll { $0.action.hasPrefix(prefix) }
         }
-        commands.append(Command(tab: target, video: catalog ? nil : track?.videoID, action: command))
+        // Skips are relative: a second click still counts after the first one changed the track.
+        let unbound = catalog || command == "next" || command == "previous"
+        commands.append(Command(tab: target, video: unbound ? nil : track?.videoID, action: command))
+        if command.hasPrefix("volume:"), let level = Double(command.dropFirst(7)) { requestedVolume = (level, Date()) }
+        if action == "toggle", var shown = track {
+            let now = Date()
+            shown.position = shown.elapsed(at: now)
+            shown.seen = now
+            shown.playing.toggle()
+            expectedPlaying = (shown.videoID, shown.playing, shown.position, now)
+            track = shown
+        }
         if action == "like", let video = track?.videoID, let liked = track?.liked {
             expectedLike = (video, !liked, Date().addingTimeInterval(3))
             track?.liked = !liked
@@ -227,6 +244,17 @@ final class Player: ObservableObject {
                 expectedLike = nil
             } else { latestTrack?.liked = expected.liked }
         }
+        // The same for Play/Pause, waiting for every queued toggle to be delivered.
+        if let expected = expectedPlaying {
+            if expected.video != latestTrack?.videoID || Date().timeIntervalSince(expected.at) >= 3
+                || (latestTrack?.playing == expected.playing && !commands.contains { $0.action == "toggle" }) {
+                expectedPlaying = nil
+            } else {
+                latestTrack?.playing = expected.playing
+                latestTrack?.position = expected.position
+                latestTrack?.seen = expected.at
+            }
+        }
         track = latestTrack
         commands.removeAll {
             Date().timeIntervalSince($0.sent) >= 5 || $0.tab != (selected ?? latest)
@@ -263,6 +291,7 @@ final class Player: ObservableObject {
         connected.removeAll()
         tabs.removeAll()
         commands.removeAll()
+        expectedPlaying = nil
         navigation = nil
         lastConnection = nil
         results.dismiss()

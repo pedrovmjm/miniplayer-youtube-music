@@ -11,6 +11,7 @@ const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 // Exercise the actual MV3 worker and content script without a login or audio.
 let navigation = "";
 let command = "";
+let replyDelay = 0;
 let snapshot;
 let slow, closedTab;
 let connectOrigin = "";
@@ -34,7 +35,8 @@ const server = createServer((req, res) => {
       if (report.title !== "C") return res.end("");
       assert.ok(Number.isInteger(report.tab));
       snapshot = report;
-      res.end(navigation ? "navigate:" + report.tab + ":" + navigation : command);
+      const reply = navigation ? "navigate:" + report.tab + ":" + navigation : command;
+      setTimeout(() => res.end(reply), replyDelay);
       navigation = "";
       command = "";
     });
@@ -50,6 +52,7 @@ const server = createServer((req, res) => {
     '<yt-button-shape id="button-shape-like" class="like"><button aria-pressed="false"></button></yt-button-shape>' +
     '</ytmusic-like-button-renderer>' +
     '<button class="shuffle" aria-pressed="false"></button><button class="repeat" repeat-mode="OFF"></button>' +
+    '<button class="next-button"></button>' +
     '</ytmusic-player-bar><ytmusic-player-queue>' +
     '<ytmusic-player-queue-item selected><span class="song-title">Duplicate</span></ytmusic-player-queue-item>' +
     '<ytmusic-playlist-panel-video-wrapper-renderer><div id="primary-renderer">' +
@@ -136,6 +139,11 @@ media.pause = () => update(false);
 document.querySelector("#start").onclick = () => media.play();
 document.body.addEventListener("yt-navigate", event => {
   const endpoint = event.detail.endpoint;
+  if (endpoint.watchEndpoint) {
+    const { videoId, playlistId } = endpoint.watchEndpoint;
+    document.body.dataset.watch = videoId + " " + playlistId;
+    history.pushState({}, "", "/watch?" + new URLSearchParams({ v: videoId, list: playlistId }));
+  }
   if (endpoint.searchEndpoint) history.pushState({}, "", "/search?" + new URLSearchParams({ q: endpoint.searchEndpoint.query }));
   if (endpoint.browseEndpoint?.browseId === "FEmusic_home") history.pushState({}, "", "/");
 });
@@ -242,6 +250,12 @@ try {
     assert.equal(await b(state), "Paused");
   }
   process.stdout.write("PASS: Home, Search and Home reused C with no new tab or player reset.\n");
+  navigation = origin + "/watch?v=song_1&list=PL_test";
+  await until(async () => await c("document.body.dataset.watch") === "song_1 PL_test", 6000);
+  await delay(1750);
+  assert.deepEqual(await pages(), original);
+  assert.equal(await c(state), "Playing", "Choosing a listed track reloaded the document");
+  process.stdout.write("PASS: a listed track opens with its album or playlist in the same tab.\n");
   async function send(action) {
     command = action;
     await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
@@ -312,6 +326,16 @@ try {
   await c('document.querySelector(".title").href = "/watch?v=changed"');
   await until(() => snapshot.videoID === "changed");
   assert.deepEqual(snapshot.lyrics, []);
+  await c('document.querySelector(".next-button").onclick = e => e.target.dataset.skips = "1"');
+  replyDelay = 400;
+  command = "next";
+  await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
+  await until(() => command === "", 3000);
+  // The previous skip lands while this one is still on its way.
+  await c('document.querySelector(".title").href = "/watch?v=skipped"');
+  await until(async () => await c('document.querySelector(".next-button").dataset.skips') === "1", 3000);
+  replyDelay = 0;
+  process.stdout.write("PASS: a skip still applies after the track changed under it.\n");
   await send("pause");
   await until(async () => await c(state) === "Paused");
   await send("pause");
