@@ -58,7 +58,8 @@ This creates `dist/Miniplayer.app` and `dist/Edge Extension`. The build targets 
 
 ## Use the player
 
-- Click the bubble to open the mini player. Drag to move, scroll to change player volume and right-click for the menu. Hover controls are optional. The ring shows progress and the badge distinguishes playing and paused states.
+- Drag to move the player: the bubble from anywhere, the mini and expanded views by the artwork, title or empty space. It snaps to nearby screen edges and remembers its position. Option–Arrows move any view from the keyboard.
+- Click the bubble to open the mini player. On the bubble, scroll to change player volume and right-click for the menu. Hover controls are optional. The ring shows progress and the badge distinguishes playing and paused states.
 - Click artwork to expand or return to mini. Use the position and volume sliders with the mouse or keyboard. Live streams and unsupported controls appear disabled. The expanded view offers shuffle, repeat, Up Next and lyrics when Edge exposes them. The queue uses up to 100 rendered entries. Timed lines follow playback until you scroll. Use the follow button to resume.
 - Type at least two characters to search. Up and Down select a row. Return activates it or opens the search in Edge. Select an album to reveal numbered tracks. Command–[ goes Back. Escape dismisses results and then returns focus to your previous app.
 - Open the artist or album from the player. The Library button shows playlists and liked songs for the account in Edge. Use a song’s context menu or the current track’s ellipsis to copy a link, start radio or add to a playlist. Command–Shift–P opens the destination picker for a selected song.
@@ -70,7 +71,7 @@ This creates `dist/Miniplayer.app` and `dist/Edge Extension`. The build targets 
 | --- | --- |
 | Control–Option–Command–M | Focus the panel |
 | Tab, Shift–Tab | Move between controls |
-| Option–Arrows | Move the bubble |
+| Option–Arrows | Move the player |
 | Up, Down, Return | Choose a search result |
 | Command–[ | Go back |
 | Command–Shift–P | Add the selected song to a playlist |
