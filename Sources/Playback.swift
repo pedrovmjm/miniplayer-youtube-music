@@ -118,6 +118,8 @@ final class Player: ObservableObject {
     private var timer: Timer?
     private var openingMusicUntil = Date.distantPast
     var lastConnection: Date?
+    /// Covers a few missed report requests. Closed tabs are removed as soon as Edge reports them.
+    private static let tabLifetime: TimeInterval = 10
     var hasTab: Bool { !connected.isEmpty }
 
     var panelSize: NSSize {
@@ -202,12 +204,12 @@ final class Player: ObservableObject {
     }
 
     private func refresh() {
-        connected = connected.filter { Date().timeIntervalSince($0.value) < 6 }
+        connected = connected.filter { Date().timeIntervalSince($0.value) < Self.tabLifetime }
         if let pending = navigation, Date().timeIntervalSince(pending.sent) >= 5 {
             navigation = nil
             navigationError = true
         }
-        tabs = tabs.filter { Date().timeIntervalSince($0.value.seen) < 6 }
+        tabs = tabs.filter { Date().timeIntervalSince($0.value.seen) < Self.tabLifetime }
         if let newestPlaying = tabs.filter({ $0.value.playing }).max(by: {
             if $0.value.startedAt == $1.value.startedAt {
                 return (Int($0.key) ?? 0) < (Int($1.key) ?? 0)
@@ -235,6 +237,10 @@ final class Player: ObservableObject {
 
     func report(_ state: PlayerReport) -> String {
         lastConnection = Date()
+        if let closed = state.closed {
+            connected[String(closed)] = nil
+            tabs[String(closed)] = nil
+        }
         guard let id = state.tab else { refresh(); return "" }
         let tab = String(id)
         connected[tab] = Date()

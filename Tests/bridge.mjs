@@ -7,7 +7,8 @@ const local = "http://127.0.0.1:43827";
 const storage = {};
 const requests = [];
 const routed = [];
-let alarm, receive, command = "";
+let alarm, receive, remove, command = "";
+const session = {};
 let tabs = [];
 let connectStatus = 202;
 let stateStatus = 200;
@@ -19,8 +20,13 @@ const chrome = {
     setAccessLevel: options => assert.equal(options.accessLevel, "TRUSTED_CONTEXTS"),
     get: async key => ({ [key]: storage[key] }),
     set: async values => Object.assign(storage, values)
+  }, session: {
+    get: async key => ({ [key]: session[key] }),
+    set: async values => Object.assign(session, values),
+    remove: async key => delete session[key]
   } },
   tabs: {
+    onRemoved: { addListener: fn => { remove = fn; } },
     query: async query => {
       assert.equal(query.url, origin + "/*");
       return tabs;
@@ -41,9 +47,15 @@ const chrome = {
     onStartup: { addListener: () => {} }
   }
 };
-const wakes = [];
+// Each /wait stays parked until the test answers it, as the app does.
+let parked;
+let waits = 0;
 const fetch = async (url, request) => {
-  if (url === local + "/wait") return new Response(wakes.shift() ?? "");
+  if (url === local + "/wait") {
+    assert.equal(request.headers["X-Bridge-Wait"], "short");
+    waits++;
+    return new Promise(resolve => { parked = body => { parked = undefined; resolve(new Response(body)); }; });
+  }
   requests.push({ url, request });
   return url === local + "/connect"
     ? new Response(connectStatus === 200 ? token : "", { status: connectStatus })
@@ -78,6 +90,9 @@ await heartbeat();
 assert.deepEqual(takeReport(), { type: "heartbeat", tab: null });
 tabs = [{ id: 7 }, { id: 9 }];
 await heartbeat();
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+await settle();
+assert.deepEqual(routed.splice(0).map(r => r.slice(0, 2)), [[7, "syncNow"], [9, "syncNow"]]);
 const report = { type: "player", playing: false, tab: 900, title: "Track", position: 12, volume: 0.25 };
 const sender = { origin, frameId: 0, tab: tabs[0] };
 assert.equal(receive(report, { ...sender, frameId: 1 }, assert.fail), undefined);
@@ -96,11 +111,31 @@ assert.equal(await send(), "");
 assert.deepEqual(routed, [[9, true], [9, "navigateMusic", origin + "/search?q=demo", 0]]);
 await new Promise(resolve => setTimeout(resolve, 0));
 routed.length = 0;
-wakes.push("9");
+parked("9");
+await settle();
+assert.deepEqual(routed.splice(0), [[9, "syncNow", undefined, 0]], "A waiting command did not reach its tab");
+
+// A hidden tab whose timer is slowed: it only reports when asked, cycle after cycle.
+for (let cycle = 0; cycle < 5; cycle++) {
+  parked("");
+  await settle();
+  assert.deepEqual(routed.splice(0).map(r => r.slice(0, 2)), [[7, "syncNow"], [9, "syncNow"]], "A slowed tab was not asked to report");
+}
+assert.ok(parked, "Stopped listening while music tabs remain");
+tabs = [];
+const before = waits;
+parked("");
+await settle();
+assert.equal(waits, before, "Kept waiting with every music tab closed");
+
+requests.length = 0;
 command = "";
-await send();
-await new Promise(resolve => setTimeout(resolve, 0));
-assert.deepEqual(routed, [[9, "syncNow", undefined, 0]], "A waiting command did not reach its tab");
+await remove(12);
+assert.equal(requests.length, 0, "Announced an unrelated tab");
+await remove(7);
+assert.deepEqual(takeReport(), { type: "closed", closed: 7, tab: null });
+await remove(7);
+assert.equal(requests.length, 0);
 delete storage.bridgeToken;
 requests.length = 0;
 connectStatus = 202;
