@@ -9,6 +9,8 @@ struct MusicItem: Identifiable, Equatable {
     let subtitle: String
     var artistID: String? = nil
     var alreadySaved = false
+    /// The album or playlist a track was listed in, so that playing it queues the rest.
+    var list: String? = nil
     var id: String { kind.rawValue + ":" + key }
 
     var destination: URL? {
@@ -23,6 +25,14 @@ struct MusicItem: Identifiable, Equatable {
         }
         return url.url
     }
+
+    /// Where to play this item. Unlike the shareable link, it keeps the surrounding list.
+    var playback: URL? {
+        guard kind == .song, let list, let destination else { return destination }
+        var url = URLComponents(url: destination, resolvingAgainstBaseURL: false)
+        url?.queryItems?.append(URLQueryItem(name: "list", value: list))
+        return url?.url
+    }
 }
 
 // Read metadata only. Keep changes to the website's response format local to this parser.
@@ -33,6 +43,26 @@ enum MusicResults {
         let renderer = column["musicResponsiveListItemFlexColumnRenderer"] as? Object
         let text = renderer?["text"] as? Object
         return text?["runs"] as? [Object] ?? []
+    }
+
+    private static func listID(_ value: String?) -> String? {
+        value?.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) == nil ? nil : value
+    }
+
+    // An album's tracks name its playlist in their title link or their play button.
+    private static func trackList(_ row: Object) -> String? {
+        let title = (row["flexColumns"] as? [Object])?.first.flatMap { runs($0).first }
+        let overlay = (row["overlay"] as? Object)?["musicItemThumbnailOverlayRenderer"] as? Object
+        let button = (overlay?["content"] as? Object)?["musicPlayButtonRenderer"] as? Object
+        return [row["navigationEndpoint"], title?["navigationEndpoint"], button?["playNavigationEndpoint"]]
+            .lazy.compactMap { (($0 as? Object)?["watchEndpoint"] as? Object)?["playlistId"] as? String }
+            .compactMap(listID).first
+    }
+
+    private static func pageList(_ root: Object) -> String? {
+        let microformat = (root["microformat"] as? Object)?["microformatDataRenderer"] as? Object
+        let address = (microformat?["urlCanonical"] as? String).flatMap(URLComponents.init(string:))
+        return listID(address?.queryItems?.first { $0.name == "list" }?.value)
     }
 
     private static func item(_ row: Object) -> MusicItem? {
@@ -89,7 +119,9 @@ enum MusicResults {
             }
             guard let node = value as? Object else { return }
             if let row = node["musicResponsiveListItemRenderer"] as? Object {
-                if let entry = item(row), album ? entry.kind == .song : seen.insert(entry.id).inserted {
+                if var entry = item(row), album ? entry.kind == .song : seen.insert(entry.id).inserted {
+                    // Search and artist songs keep playing on their own.
+                    if album { entry.list = trackList(row) }
                     results.append(entry)
                 }
                 return
@@ -109,6 +141,11 @@ enum MusicResults {
             }
         }
         visit(contents)
+        if album {
+            // Every track belongs to the same list, even one the site did not link.
+            let list = pageList(root) ?? results.lazy.compactMap(\.list).first
+            for index in results.indices where results[index].list == nil { results[index].list = list }
+        }
         if album || artist { return results }
         // Keep the top result, then give other result types space above the fold.
         var kinds = Set<String>()
@@ -203,6 +240,7 @@ final class SearchResults: ObservableObject {
     @Published private var history: [Snapshot] = []
     private(set) var pending: Task<Void, Never>?
     var send: ((String) -> Void)?
+    var open: ((URL) -> Void)?
     private var waiting: String?
     private var savingTo: MusicItem?
 
@@ -238,6 +276,20 @@ final class SearchResults: ObservableObject {
                 [Row(item: item, number: nil)] + (item.id == albumID ? numbered(tracks) : [])
             }
         }
+    }
+
+    // Plays the open album or playlist, or the expanded album, from its first track.
+    var playAll: URL? {
+        let listed: [MusicItem]
+        switch current.page {
+        case .album, .playlist: listed = suggestions
+        default: listed = tracks
+        }
+        return listed.first.flatMap { $0.list == nil ? nil : $0.playback }
+    }
+
+    func play() {
+        if let playAll { open?(playAll) }
     }
 
     private func numbered(_ items: [MusicItem]) -> [Row] {
@@ -322,7 +374,10 @@ final class SearchResults: ObservableObject {
         switch item.kind {
         case .artist: openArtist(id: item.key, title: item.title)
         case .album: toggleAlbum(item)
-        case .song: send?("play:" + item.key)
+        case .song:
+            // Navigation carries the list, and every extension version already follows it.
+            if item.list != nil, let url = item.playback { open?(url) }
+            else { send?("play:" + item.key) }
         case .playlist:
             if case .destinations(let song) = current.page {
                 guard savingTo == nil, waiting == nil else { return }
@@ -456,11 +511,16 @@ final class SearchResults: ObservableObject {
             current.status = "Saved “\(song.title)” to “\(destination.title)”."
         } else if let items = response.items {
             let kind: MusicItem.Kind
-            if case .playlist = current.page { kind = .song } else { kind = .playlist }
+            var list: String?
+            // A playlist's browse ID is its list ID behind a "VL" prefix.
+            if case .playlist(let page) = current.page {
+                kind = .song
+                list = String(page.key.dropFirst(2))
+            } else { kind = .playlist }
             current.items += items.compactMap {
                 guard $0.key.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil else { return nil }
                 return MusicItem(kind: kind, key: $0.key, title: $0.title, subtitle: $0.subtitle,
-                                 alreadySaved: $0.alreadySaved == true)
+                                 alreadySaved: $0.alreadySaved == true, list: list)
             }
             current.more = response.more
             current.status = suggestions.isEmpty ? "Nothing here yet." : ""

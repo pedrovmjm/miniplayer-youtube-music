@@ -11,7 +11,7 @@ The extension runs only on `music.youtube.com`. It reads the current track, play
 ## What is stored
 
 - A secret created when you click **Allow**, kept in the macOS Keychain and in the extension's local storage.
-- Which tab is in control, kept in the extension's session storage.
+- Which tabs are connected and which one is in control, kept in the extension's session storage.
 - Your app settings, kept on your Mac.
 
 Revoke access in the app's Settings to discard the secret. Removing the extension deletes its storage.

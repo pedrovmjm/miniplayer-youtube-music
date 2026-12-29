@@ -66,7 +66,7 @@ struct CatalogView: View {
     }
 
     private func choose(_ item: MusicItem, at index: Int) {
-        if item.kind == .song, player.track == nil, let link = item.destination {
+        if item.kind == .song, player.track == nil, let link = item.playback {
             player.openInEdge(link)
         } else {
             results.choose(item, at: index)
@@ -184,6 +184,19 @@ struct CatalogView: View {
         }
     }
 
+    private var playButton: some View {
+        Button {
+            results.play()
+            focused.wrappedValue = true
+        } label: {
+            Image(systemName: "play.fill").frame(width: 27, height: 30)
+        }
+        .buttonStyle(.plain)
+        .focusable()
+        .accessibilityLabel("Play all tracks")
+        .help("Play all tracks")
+    }
+
     private var resultList: some View {
         let rows = results.rows
         return VStack(spacing: 0) {
@@ -197,6 +210,8 @@ struct CatalogView: View {
                     }.keyboardShortcut("[", modifiers: .command)
                     Text(results.title).font(.headline).lineLimit(1)
                     Spacer()
+                    // An album expanded inside another page has its button on its own row.
+                    if results.albumID == nil && results.playAll != nil { playButton }
                 }.frame(height: 30)
             }
             if !rows.isEmpty {
@@ -204,7 +219,10 @@ struct CatalogView: View {
                     ScrollView {
                         LazyVStack(spacing: 1) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                rowButton(row, index: index).id(row.id)
+                                HStack(spacing: 0) {
+                                    rowButton(row, index: index)
+                                    if results.albumID == row.item.id && results.playAll != nil { playButton }
+                                }.id(row.id)
                             }
                         }.scrollTargetLayout()
                     }

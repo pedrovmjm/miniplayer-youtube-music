@@ -11,7 +11,9 @@ const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 // Exercise the actual MV3 worker and content script without a login or audio.
 let navigation = "";
 let command = "";
+let replyDelay = 0;
 let snapshot;
+let slow, closedTab;
 let connectOrigin = "";
 const server = createServer((req, res) => {
   if (req.url === "/connect") {
@@ -28,15 +30,19 @@ const server = createServer((req, res) => {
     req.on("data", chunk => chunks.push(chunk));
     req.on("end", () => {
       const report = JSON.parse(Buffer.concat(chunks));
+      if (report.type === "closed") closedTab = report.closed;
+      if (report.title === "S") slow = { tab: report.tab, count: (slow?.count ?? 0) + 1 };
       if (report.title !== "C") return res.end("");
       assert.ok(Number.isInteger(report.tab));
       snapshot = report;
-      res.end(navigation ? "navigate:" + report.tab + ":" + navigation : command);
+      const reply = navigation ? "navigate:" + report.tab + ":" + navigation : command;
+      setTimeout(() => res.end(reply), replyDelay);
       navigation = "";
       command = "";
     });
     return;
   }
+  if (req.url === "/wait") return setTimeout(() => res.end(""), 500);
   res.setHeader("Content-Type", "text/html");
   res.end('<button id="start">Play</button><span id="state">Paused</span>' +
     '<ytmusic-player-bar><a href="/watch?v=test" class="title">Test</a>' +
@@ -46,6 +52,7 @@ const server = createServer((req, res) => {
     '<yt-button-shape id="button-shape-like" class="like"><button aria-pressed="false"></button></yt-button-shape>' +
     '</ytmusic-like-button-renderer>' +
     '<button class="shuffle" aria-pressed="false"></button><button class="repeat" repeat-mode="OFF"></button>' +
+    '<button class="next-button"></button>' +
     '</ytmusic-player-bar><ytmusic-player-queue>' +
     '<ytmusic-player-queue-item selected><span class="song-title">Duplicate</span></ytmusic-player-queue-item>' +
     '<ytmusic-playlist-panel-video-wrapper-renderer><div id="primary-renderer">' +
@@ -132,10 +139,17 @@ media.pause = () => update(false);
 document.querySelector("#start").onclick = () => media.play();
 document.body.addEventListener("yt-navigate", event => {
   const endpoint = event.detail.endpoint;
+  if (endpoint.watchEndpoint) {
+    const { videoId, playlistId } = endpoint.watchEndpoint;
+    document.body.dataset.watch = videoId + " " + playlistId;
+    history.pushState({}, "", "/watch?" + new URLSearchParams({ v: videoId, list: playlistId }));
+  }
   if (endpoint.searchEndpoint) history.pushState({}, "", "/search?" + new URLSearchParams({ q: endpoint.searchEndpoint.query }));
   if (endpoint.browseEndpoint?.browseId === "FEmusic_home") history.pushState({}, "", "/");
 });
 document.title = name;
+// A hidden tab whose timer never fires while the test runs.
+if (name === "S") globalThis.setInterval = () => 0;
 `);
 const edge = spawn("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", [
   "--headless=new", "--no-first-run", "--no-default-browser-check",
@@ -236,6 +250,12 @@ try {
     assert.equal(await b(state), "Paused");
   }
   process.stdout.write("PASS: Home, Search and Home reused C with no new tab or player reset.\n");
+  navigation = origin + "/watch?v=song_1&list=PL_test";
+  await until(async () => await c("document.body.dataset.watch") === "song_1 PL_test", 6000);
+  await delay(1750);
+  assert.deepEqual(await pages(), original);
+  assert.equal(await c(state), "Playing", "Choosing a listed track reloaded the document");
+  process.stdout.write("PASS: a listed track opens with its album or playlist in the same tab.\n");
   async function send(action) {
     command = action;
     await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
@@ -286,6 +306,13 @@ try {
   await until(() => snapshot.queue[1].current);
   assert.equal(snapshot.queue.length, 2, "Listed the hidden video version");
   assert.equal(snapshot.queue.filter(entry => entry.current).length, 1, "Marked two rows as current");
+  // The site can leave its mark behind on an earlier row while another song plays.
+  const firstTitle = 'document.querySelector("ytmusic-player-queue-item .song-title").textContent = ';
+  await c(firstTitle + '"C"');
+  await until(() => snapshot.queue[0].current);
+  assert.equal(snapshot.queue.filter(entry => entry.current).length, 1, "Kept the stale mark as current");
+  await c(firstTitle + '"Duplicate"');
+  await until(() => snapshot.queue[1].current);
   await send("shuffle");
   await until(() => snapshot.shuffle);
   await send("repeat");
@@ -299,6 +326,16 @@ try {
   await c('document.querySelector(".title").href = "/watch?v=changed"');
   await until(() => snapshot.videoID === "changed");
   assert.deepEqual(snapshot.lyrics, []);
+  await c('document.querySelector(".next-button").onclick = e => e.target.dataset.skips = "1"');
+  replyDelay = 400;
+  command = "next";
+  await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
+  await until(() => command === "", 3000);
+  // The previous skip lands while this one is still on its way.
+  await c('document.querySelector(".title").href = "/watch?v=skipped"');
+  await until(async () => await c('document.querySelector(".next-button").dataset.skips') === "1", 3000);
+  replyDelay = 0;
+  process.stdout.write("PASS: a skip still applies after the track changed under it.\n");
   await send("pause");
   await until(async () => await c(state) === "Paused");
   await send("pause");
@@ -312,6 +349,14 @@ try {
   await delay(1200);
   assert.deepEqual(await Promise.all([a(state), b(state), c(state)]), ["Playing", "Paused", "Paused"]);
   process.stdout.write("PASS: only the last of three tabs plays after the delayed reply and polling.\n");
+
+  await tab(port, "S");
+  await until(() => slow?.count >= 4, 10000);
+  process.stdout.write("PASS: a tab without a working timer keeps reporting when asked.\n");
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
+  await fetch(`http://127.0.0.1:${port}/json/close/${targets.find(t => t.title === "S").id}`);
+  await until(() => closedTab === slow.tab, 3000);
+  process.stdout.write("PASS: closing a player tab is reported.\n");
 } finally {
   for (const ws of sockets) ws.close();
   const exited = new Promise(resolve => edge.once("exit", resolve));

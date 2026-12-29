@@ -3,7 +3,7 @@ import Network
 import Security
 
 struct PlayerReport: Decodable {
-    let tab: Int?
+    let tab, closed: Int?
     let videoID, title, artist, artistID, albumID, albumTitle, artwork: String?
     let playing, canToggle, canNext, canPrevious, canSeek, canVolume, canRadio, muted, liked, shuffle: Bool?
     let startedAt, position, duration, volume: Double?
@@ -98,6 +98,7 @@ final class Bridge {
     private let maxBody = 512 * 1024
     var onConnectionRequest: (() -> Void)?
     private var waiting: [NWConnection] = []
+    private var missedWake: String?
     private var timeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
 
     init(pairing: Pairing = Pairing()) { self.pairing = pairing }
@@ -152,7 +153,7 @@ final class Bridge {
                     if combined.count >= end.upperBound + length {
                         let result = self.handle(header, body: combined.subdata(in: end.upperBound..<(end.upperBound + length)), player: player)
                         self.timeouts.removeValue(forKey: ObjectIdentifier(connection))?.cancel()
-                        if result.status == Self.hold { self.park(connection) }
+                        if result.status == Self.hold { self.park(connection, seconds: Double(result.body) ?? 20) }
                         else { self.reply(connection, status: result.status, body: result.body) }
                         return
                     }
@@ -171,9 +172,9 @@ final class Bridge {
         connection.send(content: Data(response.utf8) + bytes, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private func park(_ connection: NWConnection) {
+    private func park(_ connection: NWConnection, seconds: Double) {
         waiting.append(connection)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let index = self.waiting.firstIndex(where: { $0 === connection }) else { return }
                 self.waiting.remove(at: index)
@@ -186,6 +187,8 @@ final class Bridge {
     func wake(tab: String) {
         let parked = waiting
         waiting = []
+        // Keep it for the next request when none is parked.
+        missedWake = parked.isEmpty ? tab : nil
         for connection in parked { reply(connection, status: "200 OK", body: tab) }
     }
 
@@ -210,7 +213,15 @@ final class Bridge {
             return ("202 Accepted", "")
         }
         guard let token = pairing.token, field("x-music-bridge") == token else { return ("403 Forbidden", "") }
-        if request[1] == "/wait" { return (Self.hold, "") }
+        if request[1] == "/wait" {
+            if let tab = missedWake {
+                missedWake = nil
+                return ("200 OK", tab)
+            }
+            // A current extension asks its tabs to report after each short wait.
+            // Older ones stop listening on an empty reply, so hold theirs longer.
+            return (Self.hold, field("x-bridge-wait") == "short" ? "3" : "20")
+        }
         guard request[1] == "/state", field("x-bridge-version") == "1" else {
             player.problem = "Update the Edge extension."
             return ("409 Conflict", "")
