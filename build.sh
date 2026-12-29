@@ -15,13 +15,10 @@ trap 'exit 1' HUP INT TERM
 
 app="$stage/dist/Miniplayer.app"
 extension="$stage/dist/Edge Extension"
-mkdir -p "$app/Contents/MacOS" "$extension"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$extension"
+cp "$root/Assets/AppIcon.icns" "$app/Contents/Resources/"
 cp "$root"/Extension/* "$extension/"
 cp "$root/Sources/Info.plist" "$app/Contents/Info.plist"
-
-token=$(openssl rand -hex 32)
-sed "s/__BRIDGE_TOKEN__/$token/g" "$root/Sources/main.swift" > "$stage/main.swift"
-sed "s/__BRIDGE_TOKEN__/$token/g" "$root/Extension/bridge.js" > "$extension/bridge.js"
 
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
 if [ "${sdk_version%%.*}" -lt 26 ]; then
@@ -29,7 +26,7 @@ if [ "${sdk_version%%.*}" -lt 26 ]; then
     exit 1
 fi
 
-xcrun swiftc -module-cache-path "$stage/cache" -target "$(uname -m)-apple-macosx14.0" "$stage/main.swift" "$root/Sources/Catalog.swift" \
+xcrun swiftc -whole-module-optimization -module-cache-path "$stage/cache" -target "$(uname -m)-apple-macosx14.0" "$root"/Sources/*.swift \
     -o "$app/Contents/MacOS/Miniplayer"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

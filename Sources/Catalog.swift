@@ -2,11 +2,13 @@ import Combine
 import Foundation
 
 struct MusicItem: Identifiable, Equatable {
-    enum Kind: String { case song = "Song", artist = "Artist", album = "Album" }
+    enum Kind: String { case song = "Song", artist = "Artist", album = "Album", playlist = "Playlist" }
     let kind: Kind
     let key: String
     let title: String
     let subtitle: String
+    var artistID: String? = nil
+    var alreadySaved = false
     var id: String { kind.rawValue + ":" + key }
 
     var destination: URL? {
@@ -37,11 +39,14 @@ enum MusicResults {
         guard let columns = row["flexColumns"] as? [Object], let first = columns.first,
               let title = runs(first).first?["text"] as? String, !title.isEmpty else { return nil }
         let byline = columns.dropFirst().first.map(runs) ?? []
-        let artist = byline.first { run in
+        let artistRun = byline.first { run in
             let link = run["navigationEndpoint"] as? Object
             let browse = link?["browseEndpoint"] as? Object
             return (browse?["browseId"] as? String)?.hasPrefix("UC") == true
-        }?["text"] as? String
+        }
+        let artist = artistRun?["text"] as? String
+        let artistLink = artistRun?["navigationEndpoint"] as? Object
+        let artistID = (artistLink?["browseEndpoint"] as? Object)?["browseId"] as? String
         let subtitle = artist ?? byline.compactMap { $0["text"] as? String }.joined()
         let endpoint = row["navigationEndpoint"] as? Object ?? runs(first).first?["navigationEndpoint"] as? Object
         let browse = endpoint?["browseEndpoint"] as? Object
@@ -49,7 +54,10 @@ enum MusicResults {
         let data = row["playlistItemData"] as? Object
         let kind: MusicItem.Kind
         let key: String
-        if let id = browse?["browseId"] as? String, id.hasPrefix("MPRE") {
+        if let id = browse?["browseId"] as? String, id.hasPrefix("VL") {
+            kind = .playlist
+            key = id
+        } else if let id = browse?["browseId"] as? String, id.hasPrefix("MPRE") {
             kind = .album
             key = id
         } else if let id = browse?["browseId"] as? String, id.hasPrefix("UC") {
@@ -60,10 +68,16 @@ enum MusicResults {
             key = id
         } else { return nil }
         guard key.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil else { return nil }
-        return MusicItem(kind: kind, key: key, title: title, subtitle: subtitle)
+        return MusicItem(kind: kind, key: key, title: title, subtitle: subtitle, artistID: artistID)
     }
 
-    static func parse(_ data: Data, album: Bool) throws -> [MusicItem] {
+    private static func card(_ renderer: Object) -> MusicItem? {
+        guard let title = renderer["title"] as? Object, let runs = title["runs"] as? [Object] else { return nil }
+        let column = ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": runs]]]
+        return item(["flexColumns": [column], "navigationEndpoint": renderer["navigationEndpoint"] ?? [:]])
+    }
+
+    static func parse(_ data: Data, album: Bool, artist: Bool = false) throws -> [MusicItem] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? Object,
               let contents = root["contents"] as? Object else { throw URLError(.cannotParseResponse) }
         var results: [MusicItem] = []
@@ -80,6 +94,11 @@ enum MusicResults {
                 }
                 return
             }
+            if artist, let renderer = node["musicTwoRowItemRenderer"] as? Object,
+               let entry = card(renderer), seen.insert(entry.id).inserted {
+                results.append(entry)
+                return
+            }
             // Ignore the related albums carousel and menus on album pages.
             if album && node["musicCarouselShelfRenderer"] != nil { return }
             for key in ["twoColumnBrowseResultsRenderer", "secondaryContents", "tabbedSearchResultsRenderer",
@@ -90,7 +109,7 @@ enum MusicResults {
             }
         }
         visit(contents)
-        if album { return results }
+        if album || artist { return results }
         // Keep the top result, then give other result types space above the fold.
         var kinds = Set<String>()
         let first = results.filter { kinds.insert($0.kind.rawValue).inserted }
@@ -118,7 +137,7 @@ actor MusicCatalog {
         return bytes
     }
 
-    func lookup(_ value: String, album: Bool = false) async throws -> [MusicItem] {
+    func lookup(_ value: String, album: Bool = false, artist: Bool = false) async throws -> [MusicItem] {
         if version == nil {
             let page = String(decoding: try await load(origin), as: UTF8.self)
             guard let match = page.firstMatch(of: #/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/#) else {
@@ -129,10 +148,10 @@ actor MusicCatalog {
         try Task.checkCancellation()
         guard let version else { throw URLError(.cannotParseResponse) }
         let client = ["clientName": "WEB_REMIX", "clientVersion": version]
-        let path = album ? "browse" : "search"
-        let params: [String: Any] = ["context": ["client": client], album ? "browseId" : "query": value]
+        let path = album || artist ? "browse" : "search"
+        let params: [String: Any] = ["context": ["client": client], album || artist ? "browseId" : "query": value]
         let data = try await load(origin.appendingPathComponent("youtubei/v1/" + path), body: params)
-        return try MusicResults.parse(data, album: album)
+        return try MusicResults.parse(data, album: album, artist: artist)
     }
 }
 
@@ -140,18 +159,13 @@ actor MusicCatalog {
 final class SearchResults: ObservableObject {
     typealias Lookup = @Sendable (String, Bool) async throws -> [MusicItem]
     private let lookup: Lookup
+    private let artistLookup: @Sendable (String) async throws -> [MusicItem]
 
-    nonisolated init(lookup: Lookup? = nil) {
+    nonisolated init(artist: (@Sendable (String) async throws -> [MusicItem])? = nil, lookup: Lookup? = nil) {
         let catalog = MusicCatalog()
         self.lookup = lookup ?? { value, album in try await catalog.lookup(value, album: album) }
+        self.artistLookup = artist ?? { try await catalog.lookup($0, artist: true) }
     }
-
-    @Published private(set) var suggestions: [MusicItem] = []
-    @Published private(set) var albumID: String?
-    @Published private(set) var tracks: [MusicItem] = []
-    @Published private(set) var status = ""
-    @Published private(set) var selection: Int?
-    private(set) var pending: Task<Void, Never>?
 
     struct Row: Identifiable {
         let item: MusicItem
@@ -159,73 +173,297 @@ final class SearchResults: ObservableObject {
         var id: String { number.map { "track-\($0)" } ?? item.id }
     }
 
-    var rows: [Row] {
-        suggestions.flatMap { item -> [Row] in
-            var entries = [Row(item: item, number: nil)]
-            if item.id == albumID {
-                entries += tracks.enumerated().map { Row(item: $0.element, number: $0.offset + 1) }
+    private enum Page: Equatable {
+        case search(String), album(MusicItem), artist(MusicItem), library, playlist(MusicItem), destinations(MusicItem)
+
+        var title: String {
+            switch self {
+            case .search: return ""
+            case .library: return "Library"
+            case .album(let item), .artist(let item), .playlist(let item): return item.title
+            case .destinations(let item): return "Save “\(item.title)” to…"
             }
-            return entries
         }
     }
 
+    private struct Snapshot {
+        var page: Page
+        var items: [MusicItem] = []
+        var albumID: String?
+        var tracks: [MusicItem] = []
+        var selection: Int?
+        var scrollID: String?
+        var loading = false
+        var status = ""
+        var retry = false
+        var more: String?
+    }
+
+    @Published private var current = Snapshot(page: .search(""))
+    @Published private var history: [Snapshot] = []
+    private(set) var pending: Task<Void, Never>?
+    var send: ((String) -> Void)?
+    private var waiting: String?
+    private var savingTo: MusicItem?
+
+    var suggestions: [MusicItem] { current.items }
+    var tracks: [MusicItem] { current.tracks }
+    var albumID: String? { current.albumID }
+    var selection: Int? { current.selection }
+    var status: String { current.status }
+    var title: String { current.page.title }
+    var canGoBack: Bool { !history.isEmpty }
+    var canRetry: Bool { current.retry }
+    var canLoadMore: Bool { current.more != nil && waiting == nil && !canRetry }
+    var canAddSelection: Bool {
+        guard let selection, rows.indices.contains(selection) else { return false }
+        return rows[selection].item.kind == .song
+    }
+
+    func selectedDestinations() {
+        guard canAddSelection, let selection else { return }
+        destinations(rows[selection].item)
+    }
+    var scrollID: String? {
+        get { current.scrollID }
+        set { if let newValue, newValue != current.scrollID { current.scrollID = newValue } }
+    }
+
+    var rows: [Row] {
+        switch current.page {
+        case .album, .playlist:
+            return numbered(suggestions)
+        default:
+            return suggestions.flatMap { item in
+                [Row(item: item, number: nil)] + (item.id == albumID ? numbered(tracks) : [])
+            }
+        }
+    }
+
+    private func numbered(_ items: [MusicItem]) -> [Row] {
+        items.enumerated().map { Row(item: $0.element, number: $0.offset + 1) }
+    }
+
     var height: CGFloat {
-        let count = suggestions.count + tracks.count
-        return CGFloat(min(count, 6) * 39 + (status.isEmpty ? 0 : 28))
+        CGFloat(min(suggestions.count + tracks.count, 6) * 39
+                + (status.isEmpty ? 0 : 32) + (canGoBack ? 30 : 0) + (canLoadMore ? 28 : 0))
+    }
+
+    private func cancel() {
+        pending?.cancel()
+        pending = nil
+        waiting = nil
+        savingTo = nil
     }
 
     func dismiss() {
-        pending?.cancel()
-        pending = nil
-        suggestions = []
-        tracks = []
-        albumID = nil
-        selection = nil
-        status = ""
+        cancel()
+        history = []
+        current = Snapshot(page: .search(""))
     }
 
     func update(_ text: String) {
         dismiss()
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.count >= 2 else { return }
-        pending = Task {
-            do {
+        current.page = .search(value)
+        load()
+    }
+
+    private func push(_ page: Page) {
+        guard current.page != page, savingTo == nil else { return }
+        cancel()
+        history.append(current)
+        current = Snapshot(page: page)
+        load()
+    }
+
+    func back() {
+        guard let previous = history.popLast() else { return }
+        cancel()
+        current = previous
+        // Resume a request interrupted by navigation, preserving completed pages.
+        if current.loading {
+            if let albumID, let album = suggestions.first(where: { $0.id == albumID }) {
+                current.albumID = nil
+                toggleAlbum(album)
+            } else {
+                load()
+            }
+        }
+    }
+
+    func feedback(_ text: String) {
+        current.status = text
+        current.retry = false
+    }
+
+    func library() { push(.library) }
+    func destinations(_ song: MusicItem) { push(.destinations(song)) }
+
+    func openArtist(id: String?, title: String) {
+        guard let id, id.hasPrefix("UC") else {
+            feedback("Artist unavailable. Search by name.")
+            return
+        }
+        push(.artist(MusicItem(kind: .artist, key: id, title: title, subtitle: "")))
+    }
+
+    func openAlbum(id: String?, title: String) {
+        guard let id, id.hasPrefix("MPRE") else {
+            feedback("Album unavailable.")
+            return
+        }
+        push(.album(MusicItem(kind: .album, key: id, title: title, subtitle: "")))
+    }
+
+    func choose(_ item: MusicItem, at index: Int? = nil) {
+        current.selection = index ?? rows.firstIndex(where: { $0.item == item })
+        switch item.kind {
+        case .artist: openArtist(id: item.key, title: item.title)
+        case .album: toggleAlbum(item)
+        case .song: send?("play:" + item.key)
+        case .playlist:
+            if case .destinations(let song) = current.page {
+                guard savingTo == nil, waiting == nil else { return }
+                guard !item.alreadySaved else {
+                    feedback("Track already in playlist.")
+                    return
+                }
+                savingTo = item
+                request("add", key: item.key, video: song.key)
+            } else {
+                push(.playlist(item))
+            }
+        }
+    }
+
+    func retry() {
+        if let albumID, let album = suggestions.first(where: { $0.id == albumID }) {
+            current.albumID = nil
+            toggleAlbum(album)
+        } else {
+            load()
+        }
+    }
+
+    func loadMore() {
+        if canLoadMore { load() }
+    }
+
+    private func load() {
+        cancel()
+        current.retry = false
+        current.status = "Loading…"
+        switch current.page {
+        case .library: request("library")
+        case .playlist(let item): request("playlist", key: item.key)
+        case .destinations(let song): request("destinations", video: song.key)
+        case .artist(let item): fetch { try await self.artistLookup(item.key) }
+        case .album(let item): fetch { try await self.lookup(item.key, true) }
+        case .search(let value):
+            current.status = ""
+            fetch {
                 try await Task.sleep(for: .milliseconds(350))
-                status = "Searching…"
-                let matches = try await lookup(value, false)
                 try Task.checkCancellation()
-                suggestions = matches
-                status = matches.isEmpty ? "No suggestions. Press Return to search in Edge." : ""
+                self.current.status = "Searching…"
+                return try await self.lookup(value, false)
+            }
+        }
+    }
+
+    private func fetch(_ operation: @escaping @MainActor () async throws -> [MusicItem]) {
+        current.loading = true
+        pending = Task {
+            defer { if !Task.isCancelled { current.loading = false } }
+            do {
+                let entries = try await operation()
+                try Task.checkCancellation()
+                if albumID != nil { current.tracks = entries }
+                else { current.items = entries }
+                current.status = entries.isEmpty ? "No results." : ""
             } catch {
-                if !Task.isCancelled { status = "Suggestions unavailable. Return searches in Edge." }
+                if !Task.isCancelled {
+                    current.status = "Results unavailable."
+                    current.retry = true
+                }
             }
         }
     }
 
     func toggleAlbum(_ album: MusicItem) {
-        pending?.cancel()
-        tracks = []
-        selection = suggestions.firstIndex(of: album)
-        status = ""
-        albumID = albumID == album.id ? nil : album.id
+        cancel()
+        current.tracks = []
+        current.selection = suggestions.firstIndex(of: album)
+        current.status = ""
+        current.retry = false
+        current.loading = false
+        current.albumID = albumID == album.id ? nil : album.id
         guard albumID != nil else { return }
-        status = "Loading tracks…"
-        pending = Task {
-            do {
-                let entries = try await lookup(album.key, true)
-                try Task.checkCancellation()
-                tracks = entries
-                status = entries.isEmpty ? "No tracks found." : ""
-            } catch {
-                if !Task.isCancelled { status = "Tracks unavailable. Collapse and reopen to retry." }
-            }
-        }
+        current.status = "Loading tracks…"
+        fetch { try await self.lookup(album.key, true) }
     }
 
     func move(_ step: Int) {
         let count = rows.count
         guard count > 0 else { return }
         let next = (selection ?? (step == 1 ? -1 : count)) + step
-        selection = next < 0 ? nil : min(next, count - 1)
+        current.selection = next < 0 ? nil : min(next, count - 1)
+    }
+
+    private func request(_ operation: String, key: String = "", video: String = "") {
+        let id = UUID().uuidString
+        current.loading = true
+        waiting = id
+        current.status = operation == "add" ? "Saving…" : "Loading…"
+        let message = ["id": id, "operation": operation, "key": key, "video": video, "more": current.more ?? ""]
+        guard let bytes = try? JSONEncoder().encode(message) else { return }
+        send?("catalog:" + String(decoding: bytes, as: UTF8.self))
+        pending = Task {
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled, waiting == id else { return }
+            current.status = savingTo == nil ? "Connect YouTube Music in Edge." : "Save unconfirmed. Check in Edge."
+            current.retry = savingTo == nil
+            current.loading = false
+            cancel()
+        }
+    }
+
+    private struct Reply: Decodable {
+        struct Item: Decodable {
+            let key: String, title: String, subtitle: String
+            let alreadySaved: Bool?
+        }
+        let id: String
+        let error: String?
+        let items: [Item]?
+        let more: String?
+        let saved: Bool?
+    }
+
+    func receive(_ json: String?) {
+        guard waiting != nil, let json,
+              let response = try? JSONDecoder().decode(Reply.self, from: Data(json.utf8)),
+              response.id == waiting else { return }
+        current.loading = false
+        let destination = savingTo
+        cancel()
+        if let error = response.error {
+            current.status = error
+            current.retry = destination == nil
+        } else if response.saved == true, let destination, case .destinations(let song) = current.page {
+            back()
+            current.status = "Saved “\(song.title)” to “\(destination.title)”."
+        } else if let items = response.items {
+            let kind: MusicItem.Kind
+            if case .playlist = current.page { kind = .song } else { kind = .playlist }
+            current.items += items.compactMap {
+                guard $0.key.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil else { return nil }
+                return MusicItem(kind: kind, key: $0.key, title: $0.title, subtitle: $0.subtitle,
+                                 alreadySaved: $0.alreadySaved == true)
+            }
+            current.more = response.more
+            current.status = suggestions.isEmpty ? "Nothing here yet." : ""
+        }
     }
 }

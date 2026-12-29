@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+
+const origin = "https://music.youtube.com";
+const local = "http://127.0.0.1:43827";
+const storage = {};
+const requests = [];
+const routed = [];
+let alarm, receive, command = "";
+let tabs = [];
+let connectStatus = 202;
+let stateStatus = 200;
+let installed;
+const token = "ab".repeat(32);
+
+const chrome = {
+  storage: { local: {
+    setAccessLevel: options => assert.equal(options.accessLevel, "TRUSTED_CONTEXTS"),
+    get: async key => ({ [key]: storage[key] }),
+    set: async values => Object.assign(storage, values)
+  } },
+  tabs: {
+    query: async query => {
+      assert.equal(query.url, origin + "/*");
+      return tabs;
+    },
+    update: async (id, options) => routed.push([id, options.active]),
+    sendMessage: async (id, message, options) => routed.push([id, message.type, message.url, options.frameId])
+  },
+  alarms: {
+    create: (name, options) => {
+      assert.equal(name, "heartbeat");
+      assert.equal(options.periodInMinutes, 0.5);
+    },
+    onAlarm: { addListener: fn => { alarm = fn; } }
+  },
+  runtime: {
+    onMessage: { addListener: fn => { receive = fn; } },
+    onInstalled: { addListener: fn => { installed = fn; } },
+    onStartup: { addListener: () => {} }
+  }
+};
+const wakes = [];
+const fetch = async (url, request) => {
+  if (url === local + "/wait") return new Response(wakes.shift() ?? "");
+  requests.push({ url, request });
+  return url === local + "/connect"
+    ? new Response(connectStatus === 200 ? token : "", { status: connectStatus })
+    : new Response(command, { status: stateStatus });
+};
+const script = await readFile(new URL("../Extension/bridge.js", import.meta.url), "utf8");
+runInNewContext(script, { chrome, fetch, AbortSignal, URL }, { filename: "bridge.js" });
+
+const heartbeat = () => alarm({ name: "heartbeat" });
+await installed();
+assert.equal(storage.bridgeToken, undefined, "Stored a secret before approval");
+connectStatus = 200;
+await installed();
+assert.equal(storage.bridgeToken, token);
+for (const { url, request } of requests.splice(0)) {
+  assert.equal(url, local + "/connect");
+  assert.equal(request.method, "POST");
+}
+
+function takeReport() {
+  const { url, request } = requests.shift();
+  assert.equal(url, local + "/state");
+  assert.equal(request.method, "POST");
+  assert.equal(request.headers["X-Music-Bridge"], token);
+  assert.equal(request.headers["X-Bridge-Version"], "1");
+  assert.equal(request.headers["Content-Type"], "application/json");
+  assert.equal(request.cache, "no-store");
+  return JSON.parse(request.body);
+}
+
+await heartbeat();
+assert.deepEqual(takeReport(), { type: "heartbeat", tab: null });
+tabs = [{ id: 7 }, { id: 9 }];
+await heartbeat();
+const report = { type: "player", playing: false, tab: 900, title: "Track", position: 12, volume: 0.25 };
+const sender = { origin, frameId: 0, tab: tabs[0] };
+assert.equal(receive(report, { ...sender, frameId: 1 }, assert.fail), undefined);
+assert.equal(receive(report, { ...sender, origin: "https://example.org" }, assert.fail), undefined);
+assert.equal(requests.length, 0, "Unexpected heartbeat or report from an unrelated frame");
+const send = () => new Promise(resolve => receive(report, sender, resolve));
+command = "seek:17";
+assert.equal(await send(), "seek:17");
+assert.deepEqual(takeReport(), { ...report, tab: 7 });
+for (command of ["navigate:9:https://example.org/", "navigate:9:" + origin + "/settings", "navigate:8:" + origin + "/"]) {
+  assert.equal(await send(), "");
+}
+assert.deepEqual(routed, []);
+command = "navigate:9:" + origin + "/search?q=demo";
+assert.equal(await send(), "");
+assert.deepEqual(routed, [[9, true], [9, "navigateMusic", origin + "/search?q=demo", 0]]);
+await new Promise(resolve => setTimeout(resolve, 0));
+routed.length = 0;
+wakes.push("9");
+command = "";
+await send();
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.deepEqual(routed, [[9, "syncNow", undefined, 0]], "A waiting command did not reach its tab");
+delete storage.bridgeToken;
+requests.length = 0;
+connectStatus = 202;
+assert.equal(await send(), "");
+assert.deepEqual(requests.splice(0).map(r => r.url), [local + "/connect"], "Sent state without a secret");
+storage.bridgeToken = "stale";
+stateStatus = 403;
+assert.equal(await send(), "");
+assert.deepEqual(requests.map(r => r.url), [local + "/state", local + "/connect"]);
+console.log("PASS: approval-based connection, authenticated POST, heartbeat, tab-bound routing and local revocation.");

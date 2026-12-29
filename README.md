@@ -1,64 +1,163 @@
 # YouTube Music Miniplayer
 
-A floating macOS miniplayer for YouTube Music in Microsoft Edge. See the current track and artwork, pause or resume, and skip tracks from any app. Collapse the panel into a draggable bubble when you need the space. Search suggests songs, artists and albums in the panel. Edge opens selected tracks.
+Control YouTube Music in Microsoft Edge from a floating macOS panel. Click the artwork for the queue and lyrics, or click the minus button to keep only a draggable bubble. Edge plays the audio.
 
-## Preview
+[Features](#features) · [Quick start](#quick-start) · [Usage](#use-the-player) · [Update](#update) · [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
-| Expanded miniplayer | Compact mode |
+![Bubble, playback controls, queue and search with demo data](docs/demo.gif)
+
+| Mini player | Up Next | Search |
+| --- | --- | --- |
+| ![Position, volume and transport controls](docs/mini.png) | ![Expanded player and current queue entry](docs/queue.png) | ![Search results with selected track](docs/search.png) |
+
+These previews use fictional metadata and the solid dark theme. The [capture fixture](Tests/Preview.swift) runs without a music account.
+
+## Features
+
+- **Three sizes:** a draggable bubble with a progress ring, a mini player and an expanded view.
+- **Playback:** play, pause, skip, seek, volume and mute, like, shuffle and repeat.
+- **Queue and lyrics:** Up Next, and lyrics that follow the song when YouTube Music provides timing.
+- **Search and library:** songs, albums, artists, playlists and liked songs; add to a playlist, copy a link or start radio.
+- **macOS integration:** menu bar item, global shortcuts, launch at login, sleep timer (5 to 90 minutes) and a preferred display.
+- **Appearance:** dark, light or system theme, Liquid Glass when supported, accent color from the artwork, bubble size and opacity.
+
+## Compatibility
+
+| | |
 | --- | --- |
-| ![Expanded miniplayer with track information and playback controls](docs/miniplayer.png) | ![Draggable compact bubble](docs/compact-mode.png) |
+| macOS | 14 or later. See the [tested versions](docs/roadmap.md#validation-record). |
+| Mac | Apple silicon or Intel. A build runs on the architecture it was made on. |
+| Browser | Microsoft Edge, with a YouTube Music tab open. |
 
-The previews use a demo track and the dark material fallback.
+## Quick start
 
-## Build and run
+There is no signed or notarized download yet, so you build the app from source. The extension is open source and loaded unpacked; it is not published on Edge Add-ons.
 
-You need Microsoft Edge and Apple's command-line tools or Xcode with the macOS 26 SDK or later. The script builds for your Mac's architecture. Liquid Glass is available on macOS 26 and later. The app includes a fallback appearance for macOS 14 and 15, which have not been tested.
+**You need**
 
-1. Clone this repository and run `./build.sh` from its root.
-2. In Edge, open `edge://extensions`, turn on **Developer mode**, and select **Load unpacked**. Choose `dist/Edge Extension`.
-3. Open `dist/Miniplayer.app` in Finder. Open or reload YouTube Music in Edge and select a track there.
+- macOS 14 or later.
+- Xcode or the Command Line Tools (`xcode-select --install`) with the macOS 26 SDK or later. Check with `xcrun --sdk macosx --show-sdk-version`.
+- Git and Microsoft Edge.
 
-Keep the extension directory in place. Each build pairs the app and extension using a fresh local key. When rebuilding, remove the old bridge in Edge, load the new extension and reload **every** open YouTube Music tab. Older tabs can keep running the previous script until reloaded. Run `./build.sh ./dist-new` to keep a previous build. Quit any existing copy before launching the new one, since both listen on the same local port.
-
-## Keyboard and VoiceOver
-
-Press Control–Option–Command–M from another app to focus the search field or the compact Expand button. Tab and Shift–Tab move between controls. Space activates a focused button and Return submits the search. Collapse and Expand move focus to each other. In compact mode, use Option–Arrow to move the bubble in 24-point steps or use the VoiceOver actions on Expand. Escape returns control to the foreground app.
-
-To verify, leave a text editor in front, focus the panel, check the track, artist, state and button names with VoiceOver, then collapse, move and expand it. Press Escape and confirm typing reaches the editor. Repeat with Reduce Motion and Increase Contrast enabled.
-
-## Search and albums
-
-Typing two or more characters sends a query to YouTube Music after a 350 ms pause. Suggestions use an ephemeral session, independent of Edge's account. The catalog can differ from signed-in results. If suggestions fail, press Return to open the search in Edge.
-
-Use Up and Down to select a suggestion and Return to activate it, or click a row. With no selection, Return searches for the typed text. Escape dismisses the list and focuses the field. Select an album to expand it inline, then choose a numbered track to open it in Edge. Select the album again to collapse it. The checkmark follows the video ID reported by the selected tab.
-
-## Navigation
-
-Home, Library and Search focus the connected tab selected by the app. A connected tab without a track is also reusable. The app asks Edge to open a URL only when there is no recent bridge connection. The extension tries in-page navigation first and falls back to loading the URL in that same tab if the site ignores the request. A full page load may interrupt playback.
-
-## How it works
-
-The Edge extension reads the player bar on `music.youtube.com` and exchanges track information and controls with the app over `127.0.0.1:43827`. The app loads available artwork from YouTube's image hosts. Edge handles playback.
-
-Starting a track in another connected tab pauses earlier playback across Edge windows in the same profile. The bridge uses site access to find YouTube Music tabs and session storage to remember which playback started last. Run `node Tests/playback.mjs` on macOS with Node 22+ and Edge to exercise the handoff using simulated media in an isolated profile.
-
-To check desktop selection and control routing without starting the app, run:
+**1. Build and launch.** Quit any earlier copy of Miniplayer first.
 
 ```sh
-testdir=$(mktemp -d)
-swiftc -D PLAYBACK_TESTS Sources/main.swift Sources/Catalog.swift Tests/Selection.swift -o "$testdir/selection"
-"$testdir/selection"
+git clone https://github.com/pedrovmjm/miniplayer-youtube-music.git
+cd miniplayer-youtube-music
+./build.sh
+open dist/Miniplayer.app
 ```
 
-Run the offline catalog and keyboard selection tests with:
+This creates `dist/Miniplayer.app` and `dist/Edge Extension`. The build targets your Mac's architecture and is ad hoc signed. `build.sh` does not overwrite an existing folder; pass another one, such as `./build.sh ./dist-new`.
+
+**2. Load the extension.** In Edge, open `edge://extensions/`, enable **Developer mode**, choose **Load unpacked** and select `dist/Edge Extension`. Keep this folder in place.
+
+**3. Pair.** Miniplayer opens Setup when the extension asks to connect, which can take up to 30 seconds. Click **Allow**.
+
+**4. Play.** Open [YouTube Music](https://music.youtube.com/) in Edge and reload any tabs that were open during installation. Start a track, then check in Setup that its title appears and that Pause works.
+
+## Use the player
+
+- Click the bubble to open the mini player. Drag to move, scroll to change player volume and right-click for the menu. Hover controls are optional. The ring shows progress and the badge distinguishes playing and paused states.
+- Click artwork to expand or return to mini. Use the position and volume sliders with the mouse or keyboard. Live streams and unsupported controls appear disabled. The expanded view offers shuffle, repeat, Up Next and lyrics when Edge exposes them. The queue uses up to 100 rendered entries. Timed lines follow playback until you scroll. Use the follow button to resume.
+- Type at least two characters to search. Up and Down select a row. Return activates it or opens the search in Edge. Select an album to reveal numbered tracks. Command–[ goes Back. Escape dismisses results and then returns focus to your previous app.
+- Open the artist or album from the player. The Library button shows playlists and liked songs for the account in Edge. Use a song’s context menu or the current track’s ellipsis to copy a link, start radio or add to a playlist. Command–Shift–P opens the destination picker for a selected song.
+- Settings lets you assign [shortcuts](#shortcuts) and change display, appearance, login and idle behavior. Use the menu bar to show or hide the panel, set a sleep timer, check for updates or quit.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Control–Option–Command–M | Focus the panel |
+| Tab, Shift–Tab | Move between controls |
+| Option–Arrows | Move the bubble |
+| Up, Down, Return | Choose a search result |
+| Command–[ | Go back |
+| Command–Shift–P | Add the selected song to a playlist |
+| Escape | Dismiss results, then return to your previous app |
+
+Only the focus shortcut is assigned by default. In Settings, under **Shortcuts**, you can change it and assign global keys to show or hide, expand or collapse, search, like, volume and Up Next.
+
+## Update
+
+Quit Miniplayer, then run these from the repository folder. The new build replaces `dist` only if it succeeds, and the extension stays at the same path.
 
 ```sh
-testdir=$(mktemp -d)
-swiftc Sources/Catalog.swift Tests/CatalogTests.swift -o "$testdir/catalog"
-"$testdir/catalog"
+git pull
+./build.sh ./dist-new && rm -rf dist && mv dist-new dist
+open dist/Miniplayer.app
 ```
 
-This is an experimental, unofficial project. Changes to the YouTube Music website can break the extension. See GitHub Issues for known problems and planned features.
+Then reload the extension in `edge://extensions/` and refresh your YouTube Music tabs. Keep the same Edge profile. macOS may ask you to approve Keychain access again because the app is locally ad hoc signed. If you copied the app elsewhere, replace that copy too.
+
+**Upgrading from 0.2** requires a one-time replacement of the old unpacked extension and a new approval in Setup.
+
+To reset the pairing, choose **Revoke Pairing** under **Connection** in Settings, then **Connect again** in Setup.
+
+## Uninstall
+
+1. In Settings, turn off **Launch at login** (under **Behavior**) and choose **Revoke Pairing** (under **Connection**). Quit Miniplayer.
+2. Remove **YouTube Music Desktop Bridge** in `edge://extensions/`. This also deletes its stored data.
+3. Delete the app and the repository folder.
+4. Remove the preferences and, if it is still there, the Keychain item:
+
+```sh
+defaults delete local.musicdesktop.miniplayer
+security delete-generic-password -s local.musicdesktop.miniplayer.bridge -a edge
+```
+
+A "not found" message means there was nothing left to remove.
+
+## Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| Local connection unavailable | Quit any second copy, make sure no other program uses port 43827 and select Check again in Setup. |
+| No extension connection | Start Edge, check the extension is enabled in this profile, reload the music tab and select Connect again in Setup if it is shown. With no tab open the heartbeat can take 30 seconds. |
+| Connected with no track | Open YouTube Music once, choose a track and check Edge’s play button. |
+| No library or playlist access | Check the active account in Edge. Retry after reconnecting. After an unconfirmed save, verify the playlist in Edge first. |
+| Missing queue, lyric timing or buttons | Check the corresponding view in Edge. Some data is only available while the website renders it. |
+| Could not find a compatible release | Expected while no release is published. [Update from source](#update). |
+| Extension version conflict | Update the app and extension from a compatible build and reload the music tabs. |
+
+## Privacy
+
+The extension runs in YouTube Music tabs and communicates with the app on IPv4 loopback (`127.0.0.1:43827`). After you click Allow, the app gives the extension a secret. The app keeps it in Keychain and the extension in local extension storage. Revoking access discards it. Only the extension's fixed ID can ask, although another program running under your account could imitate it, so approve only a request you expect. Control commands and state include the selected track, playback position, controls, queue, displayed lyrics and requested library metadata. The app expires inactive tab state.
+
+Autocomplete and public artist and album lookups send queries directly to YouTube Music in a separate ephemeral session. Artwork comes from Google image hosts. Library and playlist operations run in the connected Edge tab using its signed-in session. Account credentials stay in the browser. A playlist addition, like or playback action changes the connected account or tab. Update checks contact GitHub manually or on launch when enabled. Read the [privacy policy](docs/privacy.md), and [the release guide](docs/release.md) for extension permissions and distribution.
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| `Sources/` | The SwiftUI and AppKit app. |
+| `Sources/main.swift`, `Window.swift` | Entry point, floating panel and menu bar. |
+| `Sources/Playback.swift`, `PlayerView.swift` | Player state and views. |
+| `Sources/Catalog.swift`, `CatalogView.swift` | Search, albums, artists and library. |
+| `Sources/Bridge.swift` | Loopback server and pairing. |
+| `Sources/Setup.swift`, `Settings.swift`, `Preferences.swift` | Setup, settings, shortcuts and stored preferences. |
+| `Sources/Updates.swift` | Release check and download verification. |
+| `Extension/` | Manifest V3 extension: `bridge.js` (service worker), `player.js` (player control) and `catalog.js` (library and playlists). |
+| `Tests/` | Swift and Node tests, plus the preview renderer. |
+| `Assets/` | App icon and its generator. |
+| `docs/` | [Privacy policy](docs/privacy.md), [release guide](docs/release.md), [roadmap](docs/roadmap.md) and previews. |
+
+## Contributing
+
+Bug reports and pull requests are welcome. Use [Issues](https://github.com/pedrovmjm/miniplayer-youtube-music/issues), include your macOS and Edge versions, and leave out account details.
+
+1. Fork the repository and create a branch from `develop`.
+2. Make your change and run the tests. They need the build prerequisites, Node 22+ and Microsoft Edge; the browser suite uses a temporary profile, synthetic media and a loopback server.
+
+   ```sh
+   ./test.sh
+   ```
+
+3. Open a pull request against `develop`. [CI](.github/workflows/test.yml) tests on Apple silicon and Intel.
+
+Keep the version in `Sources/Info.plist` and `Extension/manifest.json` equal, and do not change the manifest `key`: it fixes the extension ID the app accepts. To refresh the screenshots, see [Regenerate the previews](docs/release.md#regenerate-the-previews). Test coverage and known gaps are in [roadmap and validation](docs/roadmap.md).
+
+This is an unofficial project, not affiliated with Google or YouTube. Site markup and account features can change independently of the app.
 
 ## License
 

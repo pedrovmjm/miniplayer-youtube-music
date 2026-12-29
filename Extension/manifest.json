@@ -1,10 +1,35 @@
 {
   "manifest_version": 3,
   "name": "YouTube Music Desktop Bridge",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "description": "Connects YouTube Music in Edge to the local macOS miniplayer.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://music.youtube.com/*", "http://127.0.0.1:43827/*"],
-  "background": {"service_worker": "bridge.js"},
-  "content_scripts": [{"matches": ["https://music.youtube.com/*"], "js": ["player.js"]}]
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://music.youtube.com/*",
+    "http://127.0.0.1:43827/*"
+  ],
+  "background": {
+    "service_worker": "bridge.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "catalog.js",
+        "player.js"
+      ]
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2BdQzEKCy0djH3DlncgF1S2meI31AnBq8VHNRkTZko5ysK6mV+R7dg8U9rDaTLCeYFkX64bwCGpwXQtbMeJCkqNpRMTthESRLvRIRx6NljhI9fybeTfQcQjS/i/7l4wjXF17vREifqfSVGCgv9elQ9RSIDb9wCU0wA0mLXN3Parp71iNUpr5/y4BdnK/olqP1GnWxf3qJQtZ5BlQFcJXzh8te3zYI4famMHtiZWimqBgGkQNSW9dxeRWidwpYHgLf3FKLC1alx1oBHn2YRHiF0EYZaN0FpnKiMIfNJKAwfPQ03HjCTUKU6UNlNcsbkZPT5gifEkcpqPQbIGXMN+LvQIDAQAB"
 }

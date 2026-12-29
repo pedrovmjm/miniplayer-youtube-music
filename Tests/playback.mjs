@@ -5,20 +5,55 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { createHash } from "node:crypto";
 
 const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 // Exercise the actual MV3 worker and content script without a login or audio.
 let navigation = "";
+let command = "";
+let snapshot;
+let connectOrigin = "";
 const server = createServer((req, res) => {
-  if (req.url.startsWith("/command?")) {
-    const tab = new URL(req.url, origin).searchParams.get("tab");
-    res.end(navigation ? "navigate:" + tab + ":" + navigation : "");
-    navigation = "";
+  if (req.url === "/connect") {
+    connectOrigin = req.headers.origin;
+    res.statusCode = 202;
+    return res.end("");
+  }
+  if (req.url === "/state") {
+    assert.equal(req.method, "POST");
+    assert.equal(req.headers["content-type"], "application/json");
+    assert.equal(req.headers["x-music-bridge"], "test-pairing");
+    assert.equal(req.headers["x-bridge-version"], "1");
+    const chunks = [];
+    req.on("data", chunk => chunks.push(chunk));
+    req.on("end", () => {
+      const report = JSON.parse(Buffer.concat(chunks));
+      if (report.title !== "C") return res.end("");
+      assert.ok(Number.isInteger(report.tab));
+      snapshot = report;
+      res.end(navigation ? "navigate:" + report.tab + ":" + navigation : command);
+      navigation = "";
+      command = "";
+    });
     return;
   }
   res.setHeader("Content-Type", "text/html");
   res.end('<button id="start">Play</button><span id="state">Paused</span>' +
-    '<ytmusic-player-bar><span class="title">Test</span></ytmusic-player-bar>' +
+    '<ytmusic-player-bar><a href="/watch?v=test" class="title">Test</a>' +
+    '<div class="byline"><a href="/channel/UCtest">Artist</a><a href="/browse/MPREabc">Album</a></div>' +
+    '<ytmusic-like-button-renderer like-status="INDIFFERENT">' +
+    '<yt-button-shape id="button-shape-dislike" class="dislike"><button aria-pressed="false"></button></yt-button-shape>' +
+    '<yt-button-shape id="button-shape-like" class="like"><button aria-pressed="false"></button></yt-button-shape>' +
+    '</ytmusic-like-button-renderer>' +
+    '<button class="shuffle" aria-pressed="false"></button><button class="repeat" repeat-mode="OFF"></button>' +
+    '</ytmusic-player-bar><ytmusic-player-queue>' +
+    '<ytmusic-player-queue-item selected><span class="song-title">Duplicate</span></ytmusic-player-queue-item>' +
+    '<ytmusic-playlist-panel-video-wrapper-renderer><div id="primary-renderer">' +
+    '<ytmusic-player-queue-item><span class="song-title">Duplicate</span><span class="duration">1:02</span></ytmusic-player-queue-item>' +
+    '</div><div id="counterpart-renderer" hidden>' +
+    '<ytmusic-player-queue-item><span class="song-title">Duplicate</span><span class="duration">1:05</span></ytmusic-player-queue-item>' +
+    '</div></ytmusic-playlist-panel-video-wrapper-renderer>' +
+    '</ytmusic-player-queue><ytmusic-lyrics-renderer><span data-start-time-ms="1250">Line</span></ytmusic-lyrics-renderer>' +
     '<video class="html5-main-video"></video>');
 });
 await new Promise((resolve, reject) => {
@@ -30,26 +65,29 @@ const extension = join(profile, "extension");
 await mkdir(extension);
 const source = file => readFile(new URL("../Extension/" + file, import.meta.url), "utf8");
 const manifest = JSON.parse(await source("manifest.json"));
+delete manifest.action;
+delete manifest.icons;
 manifest.host_permissions = [origin + "/*"];
 manifest.content_scripts[0].matches = [origin + "/*"];
 manifest.content_scripts[0].js.unshift("fixture.js");
 await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
-await writeFile(join(extension, "player.js"), await source("player.js"));
-const worker = (await source("bridge.js")).replaceAll("https://music.youtube.com", origin);
+for (const file of manifest.content_scripts[0].js.slice(1)) {
+  await writeFile(join(extension, file), await source(file));
+}
+const worker = (await source("bridge.js")).replaceAll("https://music.youtube.com", origin)
+  .replaceAll("http://127.0.0.1:43827", origin);
 // Simulate losing the stored owner and a slow desktop request in the first tab.
-await writeFile(join(extension, "bridge.js"), worker.slice(0, worker.indexOf("function forwardState")) + `
-async function forwardState(message, tabId) {
+const inject = `
+  await chrome.storage.local.set({ bridgeToken: "test-pairing" });
   if (message.playing && message.title === "A") {
     await chrome.storage.session.clear();
     await chrome.tabs.sendMessage(tabId, { type: "ownerCleared" });
     return new Promise(resolve => setTimeout(() => resolve(""), 4000));
   }
-  if (message.title === "C" && message.playing) {
-    return fetch("${origin}/command?tab=" + tabId).then(r => r.text()).then(routeCommand);
-  }
-  return Promise.resolve("");
-}
-`);
+`;
+const forward = "async function forwardState(message, tabId) {";
+assert.ok(worker.includes(forward));
+await writeFile(join(extension, "bridge.js"), worker.replace(forward, forward + inject));
 await writeFile(join(extension, "fixture.js"), `
 chrome.runtime.onMessage.addListener(message => {
   if (message.type === "ownerCleared") document.title = "ready";
@@ -59,6 +97,30 @@ document.querySelector(".title").textContent = name;
 const media = document.querySelector("video");
 let playing = false;
 Object.defineProperty(media, "paused", { get: () => !playing });
+Object.defineProperties(media, {
+  duration: { value: 180, configurable: true },
+  currentTime: {
+    get: () => Number(media.dataset.position ?? 12),
+    set: value => { media.dataset.position = String(value); }
+  },
+  seekable: { value: { length: 1, start: () => 0, end: () => 180 } }
+});
+media.addEventListener("golive", () => {
+  Object.defineProperty(media, "duration", { value: Infinity });
+});
+for (const [shape, status] of [["like", "LIKE"], ["dislike", "DISLIKE"]]) {
+  document.querySelector("#button-shape-" + shape + " button").onclick = e =>
+    e.target.closest("ytmusic-like-button-renderer").setAttribute("like-status", status);
+}
+document.querySelector(".shuffle").onclick = e => e.target.setAttribute("aria-pressed", "true");
+document.querySelector(".repeat").onclick = e => e.target.setAttribute("repeat-mode", "ALL");
+document.querySelector("ytmusic-player-queue").onclick = e => {
+  const row = e.target.closest("ytmusic-player-queue-item");
+  const previous = document.querySelector("[selected]");
+  previous.removeAttribute("selected");
+  previous.setAttribute("play-button-state", "paused");
+  row.setAttribute("selected", "");
+};
 function update(value) {
   if (playing === value) return;
   playing = value;
@@ -122,6 +184,14 @@ const state = 'document.querySelector("#state")?.textContent';
 const start = 'document.querySelector("#start").click()';
 try {
   const port = (await until(() => readFile(join(profile, "DevToolsActivePort"), "utf8"))).split("\n")[0];
+  // The desktop app only answers this exact origin, so check what Edge really sends.
+  const id = [...createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32)]
+    .map(c => "abcdefghijklmnop"[parseInt(c, 16)]).join("");
+  assert.ok((await source("../Sources/Bridge.swift")).includes(`chrome-extension://${id}`));
+  await until(() => connectOrigin);
+  assert.equal(connectOrigin, `chrome-extension://${id}`);
+  process.stdout.write("PASS: the extension asks to connect from its pinned origin.\n");
+
   const a = await tab(port, "A");
   await until(async () => await a("document.title") === "A");
   await a(start);
@@ -166,6 +236,76 @@ try {
     assert.equal(await b(state), "Paused");
   }
   process.stdout.write("PASS: Home, Search and Home reused C with no new tab or player reset.\n");
+  async function send(action) {
+    command = action;
+    await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
+    await until(() => command === "", 3000);
+    await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
+  }
+  assert.equal(snapshot.artistID, "UCtest");
+  assert.equal(snapshot.albumID, "MPREabc");
+  assert.deepEqual(snapshot.lyrics, [{ time: 1.25, text: "Line" }]);
+  assert.equal(snapshot.position, 12);
+  assert.equal(snapshot.duration, 180);
+  assert.equal(snapshot.canSeek, true);
+  await send("seek:72");
+  await until(() => snapshot.position === 72);
+  // The media clock has accumulated a previous song; the site's own counter is right.
+  await c('document.querySelector("ytmusic-player-bar").insertAdjacentHTML("beforeend", \'<span class="time-info">0:05 / 2:00</span>\')');
+  await until(() => snapshot.duration === 120 && snapshot.position === 5);
+  await send("seek:30");
+  assert.equal(await c('Number(document.querySelector("video").dataset.position)'), 97);
+  // Same length, but the elapsed time still carries the previous song.
+  await c('document.querySelector(".time-info").textContent = "0:01 / 3:00"');
+  await until(() => snapshot.duration === 180 && snapshot.position === 1);
+  await c('document.querySelector(".time-info").remove()');
+  await c('document.querySelector("video").dataset.position = "72"');
+  await until(() => snapshot.position === 72 && snapshot.duration === 180);
+  await send("volume:0.375");
+  await until(() => snapshot.volume === 0.375);
+  await send("mute");
+  await until(() => snapshot.muted);
+  await send("mute");
+  await until(() => !snapshot.muted);
+  assert.equal(snapshot.volume, 0.375);
+  assert.equal(await b('document.querySelector("video").volume'), 1);
+  await c('document.querySelector("video").volume = 0.75');
+  await until(() => snapshot.volume === 0.75);
+  assert.equal(snapshot.liked, false);
+  await send("like:old");
+  assert.equal(await c('document.querySelector("ytmusic-like-button-renderer").getAttribute("like-status")'), "INDIFFERENT");
+  await send("like:test");
+  await until(() => snapshot.liked);
+  process.stdout.write("PASS: seeking, two-way per-tab volume, mute restoration and guarded likes.\n");
+
+  assert.equal(snapshot.queue[0].current, true);
+  assert.equal(snapshot.queue[0].artwork, undefined);
+  assert.notEqual(snapshot.queue[0].id, snapshot.queue[1].id);
+  assert.equal(snapshot.queue[1].duration, 62);
+  await send("queue:" + snapshot.queue[1].id);
+  await until(() => snapshot.queue[1].current);
+  assert.equal(snapshot.queue.length, 2, "Listed the hidden video version");
+  assert.equal(snapshot.queue.filter(entry => entry.current).length, 1, "Marked two rows as current");
+  await send("shuffle");
+  await until(() => snapshot.shuffle);
+  await send("repeat");
+  await until(() => snapshot.repeatMode === "all");
+  await c('document.querySelector(".repeat").setAttribute("repeat-mode", "ONE")');
+  await until(() => snapshot.repeatMode === "one");
+  await c('document.querySelector("video").dispatchEvent(new Event("golive"))');
+  await until(() => snapshot.canSeek === false);
+  await send("seek:123");
+  assert.equal(await c('document.querySelector("video").dataset.position'), "72");
+  await c('document.querySelector(".title").href = "/watch?v=changed"');
+  await until(() => snapshot.videoID === "changed");
+  assert.deepEqual(snapshot.lyrics, []);
+  await send("pause");
+  await until(async () => await c(state) === "Paused");
+  await send("pause");
+  assert.equal(await c(state), "Paused");
+  process.stdout.write("PASS: duplicate queue rows, playback modes, live streams, stale lyrics and pause-only expiry.\n");
+  await c(start);
+  await until(async () => await c(state) === "Playing");
   await a(start);
   await until(async () => await c(state) === "Paused");
   // Verify playback also settles after another status poll.
