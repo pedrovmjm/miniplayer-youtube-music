@@ -68,6 +68,11 @@ func runPlaybackTests() async {
     precondition(report(1, 0, false).isEmpty)
     precondition(report(2, 200, true) == "next")
     precondition(report(2, 200, true).isEmpty, "Command delivered twice")
+    // The global playback shortcuts send these commands without touching the panel.
+    for action in [Shortcut.playPause, .next, .previous] {
+        player.send(action.playbackCommand!)
+        precondition(report(2, 200, true) == action.playbackCommand!, "Playback shortcut not delivered")
+    }
     report(2, 0, false)
     precondition(player.track?.title == "Track2" && player.track?.playing == false)
     report(1, 300, true)
