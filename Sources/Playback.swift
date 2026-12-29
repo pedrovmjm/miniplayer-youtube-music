@@ -153,6 +153,7 @@ final class Player: ObservableObject {
 
     func start() throws {
         results.send = { [weak self] in self?.send($0) }
+        results.open = { [weak self] in self?.openInEdge($0) }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         try bridge.start(player: self)
     }
