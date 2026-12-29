@@ -220,13 +220,24 @@ function isAlternateVersion(row) {
   return row !== shown;
 }
 
-function queueEntries() {
+function queueEntries(playingTitle) {
   const entries = [];
   const rows = Array.from(document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item"))
     .filter(row => !row.hidden && !isAlternateVersion(row));
-  // Only one row is current. A previous row can keep its paused state for a while.
-  const playingRow = rows.find(row => row.hasAttribute("selected") || row.getAttribute("aria-current") === "true")
-    || rows.find(row => ["PLAYING", "PAUSED"].includes(row.getAttribute("play-button-state")?.toUpperCase()));
+  // The site can leave its marks on an earlier row, so the title in the player bar
+  // decides first. The marks then separate duplicates and cover a missing title.
+  const rank = row => {
+    const state = row.getAttribute("play-button-state")?.toUpperCase();
+    return (playingTitle && label(row.querySelector(".song-title, .title")).slice(0, 300) === playingTitle ? 8 : 0)
+      + (row.hasAttribute("selected") || row.getAttribute("aria-current") === "true" ? 4 : 0)
+      + (state === "PLAYING" ? 2 : state === "PAUSED" ? 1 : 0);
+  };
+  // Only one row is current.
+  let playingRow, best = 0;
+  for (const row of rows) {
+    const score = rank(row);
+    if (score > best) [playingRow, best] = [row, score];
+  }
   for (const row of rows) {
     const title = label(row.querySelector(".song-title, .title")).slice(0, 300);
     if (!title) continue;
@@ -292,7 +303,7 @@ async function syncPlayer() {
     const { title, videoID } = track;
     const source = media?.currentSrc;
     const controls = playerControls(bar);
-    const queue = queueEntries();
+    const queue = queueEntries(track.title);
     const thumbnail = bar?.querySelector(".thumbnail img, yt-img-shadow img, img.image");
     const artwork = navigator.mediaSession?.metadata?.artwork;
     const cover = artwork?.at(-1)?.src || thumbnail?.currentSrc || thumbnail?.src || "";
@@ -345,7 +356,7 @@ async function syncPlayer() {
     if (media && command.startsWith("volume:")) setVolume(media, Number(command.slice(7)));
     if (media && command === "mute") toggleMute(media);
     if (command.startsWith("queue:")) {
-      const target = queueEntries().find(entry => entry.item.id === command.slice(6));
+      const target = queueEntries(latest.title).find(entry => entry.item.id === command.slice(6));
       if (target && !target.item.current) {
         (target.row.querySelector("ytmusic-play-button-renderer, .song-title") || target.row).click();
       }

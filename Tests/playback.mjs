@@ -286,6 +286,13 @@ try {
   await until(() => snapshot.queue[1].current);
   assert.equal(snapshot.queue.length, 2, "Listed the hidden video version");
   assert.equal(snapshot.queue.filter(entry => entry.current).length, 1, "Marked two rows as current");
+  // The site can leave its mark behind on an earlier row while another song plays.
+  const firstTitle = 'document.querySelector("ytmusic-player-queue-item .song-title").textContent = ';
+  await c(firstTitle + '"C"');
+  await until(() => snapshot.queue[0].current);
+  assert.equal(snapshot.queue.filter(entry => entry.current).length, 1, "Kept the stale mark as current");
+  await c(firstTitle + '"Duplicate"');
+  await until(() => snapshot.queue[1].current);
   await send("shuffle");
   await until(() => snapshot.shuffle);
   await send("repeat");
