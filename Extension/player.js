@@ -112,7 +112,8 @@ function trackInfo(bar) {
   const artist = links.find(a => /\/(?:channel|browse)\/UC[\w-]+/.test(a.pathname));
   const album = links.find(a => /\/browse\/MPRE[\w-]+/.test(a.pathname));
   // The location can be a search or album page while audio continues to play.
-  const videoID = songID(bar?.querySelector('a[href*="/watch?"]')?.href) || songID(location.href);
+  const videoID = songID(bar?.querySelector('a[href*="/watch?"]')?.href)
+    || songID(document.querySelector("#movie_player a.ytp-title-link")?.href) || songID(location.href);
   return {
     videoID,
     title: label(bar?.querySelector(".title")).slice(0, 300),
@@ -140,7 +141,10 @@ function timeline(media, bar) {
   const time = Number.isFinite(media.currentTime) ? media.currentTime : 0;
   let position = time;
   const shown = shownTimes(bar);
-  if (shown && Math.abs(duration - shown.duration) > 2) ({ position, duration } = shown);
+  // Either value can be left over from the previous song, so check both.
+  if (shown && (Math.abs(duration - shown.duration) > 2 || Math.abs(time - shown.position) > 2)) {
+    ({ position, duration } = shown);
+  }
   return {
     position: Math.min(duration, Math.max(0, position)), duration,
     canSeek: Boolean(media.seekable?.length), offset: time - position

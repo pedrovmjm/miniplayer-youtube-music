@@ -206,7 +206,7 @@ struct PlayerView: View {
                 .frame(minWidth: 26, minHeight: 26).contentShape(Rectangle())
         }
             .buttonStyle(PressStyle()).animation(animation, value: symbol)
-            .focusable().accessibilityLabel(label).help(label)
+            .focusable().focusEffectDisabled().accessibilityLabel(label).help(label)
     }
 
     private var previous: some View {
@@ -328,15 +328,21 @@ private struct PressStyle: ButtonStyle {
         let configuration: Configuration
         @ViewValue private var hovering = false
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
+            let active = enabled && (hovering || focused || configuration.isPressed)
             configuration.label
-                .background(.primary.opacity(enabled && (hovering || configuration.isPressed) ? 0.12 : 0), in: Circle())
+                .background {
+                    Circle().fill(.tint.opacity(active ? 0.22 : 0))
+                        .overlay { Circle().strokeBorder(.tint, lineWidth: 1.5).opacity(focused ? 1 : 0) }
+                        .scaleEffect(active || reduceMotion ? 1 : 0.5)
+                        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.55), value: active)
+                }
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.84 : 1)
                 .opacity(enabled ? 1 : 0.35)
                 .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-                .animation(.easeOut(duration: 0.12), value: hovering)
                 .onHover { hovering = $0 }
         }
     }

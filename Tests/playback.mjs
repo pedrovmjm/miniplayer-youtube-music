@@ -254,6 +254,9 @@ try {
   await until(() => snapshot.duration === 120 && snapshot.position === 5);
   await send("seek:30");
   assert.equal(await c('Number(document.querySelector("video").dataset.position)'), 97);
+  // Same length, but the elapsed time still carries the previous song.
+  await c('document.querySelector(".time-info").textContent = "0:01 / 3:00"');
+  await until(() => snapshot.duration === 180 && snapshot.position === 1);
   await c('document.querySelector(".time-info").remove()');
   await c('document.querySelector("video").dataset.position = "72"');
   await until(() => snapshot.position === 72 && snapshot.duration === 180);
