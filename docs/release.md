@@ -4,7 +4,7 @@ Build and test on the Mac architecture being distributed. Minimum deployment tar
 
 ## Edge Add-ons
 
-Run `STORE_ONLY=1 ./release.sh dist-store` with Node 22+ to validate versions, referenced paths, JavaScript and ZIP integrity. The archive contains the manifest at the root. For local development, load the unpacked folder created by `./build.sh`. For a store submission, use `Edge-Extension.zip` in Partner Center. The script removes the development `key` from the store package. Once the store assigns an ID, add its `chrome-extension://` origin to `Pairing.extensionOrigins` and ship that app build, or the store extension cannot connect. Record the public listing URL only once assigned.
+Run `STORE_ONLY=1 ./release.sh dist-store` with Node 22+ to validate versions, referenced paths, JavaScript and ZIP integrity. The archive contains the manifest at the root. For local development, load the unpacked folder created by `./build.sh`. For a store submission, use `Edge-Extension.zip` in Partner Center with the [listing text and review answers](store-listing.md). The script removes the development `key` from the store package. Once the store assigns an ID, add its `chrome-extension://` origin to `Pairing.extensionOrigins` and ship that app build, or the store extension cannot connect. Record the public listing URL only once assigned.
 
 The bridge needs the following permissions.
 
@@ -16,6 +16,10 @@ The bridge needs the following permissions.
 | Alarms | Report that the extension is running while all music tabs are closed. |
 
 For the privacy disclosure, include the README privacy section. State that searches and library operations reach YouTube Music and updates reach GitHub. Do not include personal playlists, account screenshots in the listing. The store review, final link and upgrade from a published package are pending.
+
+## Continuous integration
+
+[The test workflow](../.github/workflows/test.yml) builds and tests on macOS 26 for arm64 and x86_64, then runs those binaries and the browser suite on macOS 15. It does not cover macOS 14, real accounts, VoiceOver, displays or signed upgrades.
 
 ## macOS
 

@@ -66,6 +66,7 @@ await mkdir(extension);
 const source = file => readFile(new URL("../Extension/" + file, import.meta.url), "utf8");
 const manifest = JSON.parse(await source("manifest.json"));
 delete manifest.action;
+delete manifest.icons;
 manifest.host_permissions = [origin + "/*"];
 manifest.content_scripts[0].matches = [origin + "/*"];
 manifest.content_scripts[0].js.unshift("fixture.js");

@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor
-func runPlaybackTests() {
+func runPlaybackTests() async {
     let pairing = Pairing(persistent: false)
     let bridge = Bridge(pairing: pairing)
     let player = Player(bridge: bridge)
@@ -131,9 +131,94 @@ func runPlaybackTests() {
     precondition(!Release.valid(copy, version: installed), "Accepted a modified candidate")
     precondition(!Release(tag_name: "v1.2.3-draft", assets: []).isNewer(than: "0.9.0"))
     precondition(pairing.token != nil, "Update verification cleared pairing")
+    await runUpdateTests(scratch: scratch, pairing: pairing)
     print("PASS: local signed bundle, wrong release, missing download and modified package")
     print("PASS: pairing, revocation, protocol rejection and version checks")
     print("PASS: seek, volume, progress, lyrics, stale likes and mode changes")
     print("PASS: Home and Search reuse the connected tab with and without a track")
     print("PASS: selection, late state, controls, pause, resume and simultaneous starts")
+}
+
+/// Serves the release asset from memory, so downloads never leave the machine.
+private final class AssetServer: URLProtocol {
+    nonisolated(unsafe) static var status = 200
+    nonisolated(unsafe) static var body = Data()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Self.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private func run(_ tool: String, _ arguments: [String]) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: tool)
+    process.arguments = arguments
+    process.standardError = FileHandle.nullDevice
+    try! process.run()
+    process.waitUntilExit()
+    precondition(process.terminationStatus == 0, tool + " failed")
+}
+
+/// test.sh signs with an identifier requirement, so a rebuilt bundle counts as the same signer.
+@MainActor
+private func runUpdateTests(scratch: URL, pairing: Pairing) async {
+    let files = FileManager.default
+    let downloads = scratch.appendingPathComponent("downloads")
+    try! files.createDirectory(at: downloads, withIntermediateDirectories: false)
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [AssetServer.self]
+    let session = URLSession(configuration: configuration)
+    #if arch(arm64)
+    let name = "Miniplayer-arm64.zip"
+    #else
+    let name = "Miniplayer-x86_64.zip"
+    #endif
+    let link = URL(string: "https://github.com/pedrovmjm/miniplayer-youtube-music/releases/download/v999.0.0/" + name)!
+    let release = Release(tag_name: "v999.0.0", assets: [.init(name: name, browser_download_url: link)])
+
+    func archive(protocolVersion: String) -> Data {
+        let folder = scratch.appendingPathComponent(UUID().uuidString)
+        try! files.createDirectory(at: folder, withIntermediateDirectories: false)
+        let app = folder.appendingPathComponent("Miniplayer.app")
+        try! files.copyItem(at: Bundle.main.bundleURL, to: app)
+        let info = app.appendingPathComponent("Contents/Info.plist").path
+        run("/usr/libexec/PlistBuddy", ["-c", "Set :CFBundleShortVersionString 999.0.0",
+                                        "-c", "Set :BridgeProtocol " + protocolVersion, info])
+        run("/usr/bin/codesign", ["--force", "--sign", "-",
+                                  "-r=designated => identifier \"local.musicdesktop.miniplayer\"", app.path])
+        let zip = folder.appendingPathComponent(name)
+        run("/usr/bin/ditto", ["-c", "-k", "--keepParent", app.path, zip.path])
+        return try! Data(contentsOf: zip)
+    }
+
+    func rejected(_ status: Int, _ body: Data, _ expected: Release.Failure) async {
+        AssetServer.status = status
+        AssetServer.body = body
+        do {
+            _ = try await release.download(session: session, to: downloads)
+            preconditionFailure("Accepted a bad download")
+        } catch { precondition(error as? Release.Failure == expected, "Unexpected failure: \(error)") }
+        precondition(try! files.contentsOfDirectory(atPath: downloads.path).isEmpty, "Left a rejected download behind")
+    }
+
+    let upgrade = archive(protocolVersion: "1")
+    await rejected(404, upgrade, .unavailable)
+    await rejected(200, Data("truncated".utf8), .invalidSignature)
+    await rejected(200, archive(protocolVersion: "2"), .invalidSignature)
+
+    let token = pairing.token
+    let defaults = UserDefaults.standard
+    defaults.set("kept", forKey: "updateTest")
+    defer { defaults.removeObject(forKey: "updateTest") }
+    AssetServer.status = 200
+    AssetServer.body = upgrade
+    let app = try! await release.download(session: session, to: downloads)
+    precondition(files.fileExists(atPath: app.path))
+    precondition(pairing.token == token && defaults.string(forKey: "updateTest") == "kept")
+    print("PASS: failed and truncated downloads, incompatible bridge and verified upgrade")
 }

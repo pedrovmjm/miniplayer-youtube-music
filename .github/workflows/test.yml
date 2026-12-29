@@ -1,0 +1,61 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Building needs the macOS 26 SDK. The deployment target stays macOS 14.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, arch: arm64 }
+          - { runner: macos-26-intel, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: NATIVE_OUT=native ./test.sh
+      - run: STORE_ONLY=1 ./release.sh dist-store
+      # tar keeps the executable bits that artifacts drop.
+      - run: tar -cf native.tar native/catalog native/preferences native/Miniplayer.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.arch }}
+          path: native.tar
+
+  older-macos:
+    # Runs the binaries built above on the previous macOS. GitHub no longer hosts macOS 14.
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-${{ matrix.arch }}
+      - run: |
+          tar -xf native.tar
+          native/catalog
+          native/preferences
+          native/Miniplayer.app/Contents/MacOS/Miniplayer
+      - run: |
+          node Tests/catalog.mjs
+          node Tests/bridge.mjs
+          node Tests/playback.mjs

@@ -21,7 +21,8 @@ const root = process.argv[2];
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
 if (manifest.version !== process.argv[3]) throw Error("App and extension versions differ");
 for (const file of [manifest.background.service_worker,
-                    ...manifest.content_scripts.flatMap(rule => rule.js)]) {
+                    ...manifest.content_scripts.flatMap(rule => rule.js),
+                    ...Object.values(manifest.icons)]) {
   fs.accessSync(path.join(root, file));
 }
 JS

@@ -24,7 +24,7 @@ struct Release: Decodable {
         return try JSONDecoder().decode(Release.self, from: data)
     }
 
-    func download() async throws -> URL {
+    func download(session: URLSession = .shared, to folder: URL? = nil) async throws -> URL {
         #if arch(arm64)
         let name = "Miniplayer-arm64.zip"
         #else
@@ -32,10 +32,10 @@ struct Release: Decodable {
         #endif
         guard let asset = assets.first(where: { $0.name == name }),
               asset.browser_download_url.absoluteString == "https://github.com/" + Self.repo + "/releases/download/" + tag_name + "/" + name,
-              let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
+              let directory = folder ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
             throw Failure.unavailable
         }
-        let (zip, response) = try await URLSession.shared.download(from: asset.browser_download_url)
+        let (zip, response) = try await session.download(from: asset.browser_download_url)
         defer { try? FileManager.default.removeItem(at: zip) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.unavailable }
         let stage = directory.appendingPathComponent("Miniplayer-" + UUID().uuidString)

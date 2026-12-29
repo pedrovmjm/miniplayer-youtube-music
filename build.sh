@@ -15,7 +15,8 @@ trap 'exit 1' HUP INT TERM
 
 app="$stage/dist/Miniplayer.app"
 extension="$stage/dist/Edge Extension"
-mkdir -p "$app/Contents/MacOS" "$extension"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$extension"
+cp "$root/Assets/AppIcon.icns" "$app/Contents/Resources/"
 cp "$root"/Extension/* "$extension/"
 cp "$root/Sources/Info.plist" "$app/Contents/Info.plist"
 

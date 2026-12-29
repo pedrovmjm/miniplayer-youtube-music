@@ -51,7 +51,7 @@ The four closed regressions cover inline albums (#1), autocomplete (#2), multi-t
 
 ## Validation record
 
-Run `./test.sh` on a Mac with Edge and Node 22 or newer. The native suites exercise the catalog, preferences, pairing, update validation and playback state. The update fixture uses an ad hoc signed app in a temporary directory and in-memory pairing. The local listener was also exercised separately on an isolated port. The JavaScript tests exercise the account catalog, extension worker and player. Edge uses a loopback origin, a disposable profile and simulated media. The preview uses the production SwiftUI views and fabricated metadata.
+Run `./test.sh` on a Mac with Edge and Node 22 or newer. The native suites exercise the catalog, preferences, pairing, update validation and playback state. The update fixture uses an ad hoc signed app in a temporary directory and in-memory pairing. It serves release archives from memory to cover failed and truncated downloads, an incompatible bridge and a successful upgrade. The local listener was also exercised separately on an isolated port. The JavaScript tests exercise the account catalog, extension worker and player. Edge uses a loopback origin, a disposable profile and simulated media. The preview uses the production SwiftUI views and fabricated metadata.
 
 | Environment | Result |
 | --- | --- |

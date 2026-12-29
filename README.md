@@ -10,6 +10,14 @@ Control YouTube Music in Microsoft Edge from a floating macOS panel. Click the a
 
 These previews use fictional metadata and the solid dark theme. The [capture fixture](Tests/Preview.swift) runs without a music account.
 
+## Compatibility
+
+| | |
+| --- | --- |
+| macOS | 14 or later. See the [tested versions](docs/roadmap.md#validation-record). |
+| Mac | Apple silicon or Intel. A build runs on the architecture it was made on. |
+| Browser | Microsoft Edge, with a YouTube Music tab open. |
+
 ## Install and pair
 
 The current preview uses a local build. [GitHub Releases](../../releases) is the planned download location. The signed disk image and Edge store listing are pending.
@@ -27,7 +35,21 @@ The current preview uses a local build. [GitHub Releases](../../releases) is the
 - Click artwork to expand or return to mini. Use the position and volume sliders with the mouse or keyboard. Live streams and unsupported controls appear disabled. The expanded view offers shuffle, repeat, Up Next and lyrics when Edge exposes them. The queue uses up to 100 rendered entries. Timed lines follow playback until you scroll. Use the follow button to resume.
 - Type at least two characters to search. Up and Down select a row. Return activates it or opens the search in Edge. Select an album to reveal numbered tracks. Command–[ goes Back. Escape dismisses results and then returns focus to your previous app.
 - Open the artist or album from the player. The Library button shows playlists and liked songs for the account in Edge. Use a song’s context menu or the current track’s ellipsis to copy a link, start radio or add to a playlist. Command–Shift–P opens the destination picker for a selected song.
-- Control–Option–Command–M focuses the panel. Tab and Shift–Tab navigate controls. Option–Arrows move the bubble. Settings lets you assign shortcuts and change display, appearance, login and idle behavior. Use the menu bar to show or hide the panel, set a sleep timer, check for updates or quit.
+- Settings lets you assign [shortcuts](#shortcuts) and change display, appearance, login and idle behavior. Use the menu bar to show or hide the panel, set a sleep timer, check for updates or quit.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Control–Option–Command–M | Focus the panel |
+| Tab, Shift–Tab | Move between controls |
+| Option–Arrows | Move the bubble |
+| Up, Down, Return | Choose a search result |
+| Command–[ | Go back |
+| Command–Shift–P | Add the selected song to a playlist |
+| Escape | Dismiss results, then return to your previous app |
+
+Global shortcuts can be changed in Settings.
 
 ## Troubleshooting
 
@@ -44,7 +66,7 @@ The current preview uses a local build. [GitHub Releases](../../releases) is the
 
 The extension runs in YouTube Music tabs and communicates with the app on IPv4 loopback. After you click Allow, the app gives the extension a secret. The app keeps it in Keychain and the extension in local extension storage. Revoking access discards it. Only the extension's fixed ID can ask, although another program running under your account could imitate it, so approve only a request you expect. Control commands and state include the selected track, playback position, controls, queue, displayed lyrics and requested library metadata. The app expires inactive tab state.
 
-Autocomplete and public artist and album lookups send queries directly to YouTube Music in a separate ephemeral session. Artwork comes from Google image hosts. Library and playlist operations run in the connected Edge tab using its signed-in session. Account credentials stay in the browser. A playlist addition, like or playback action changes the connected account or tab. Update checks contact GitHub manually or on launch when enabled. See [the release guide](docs/release.md) for extension permissions and distribution.
+Autocomplete and public artist and album lookups send queries directly to YouTube Music in a separate ephemeral session. Artwork comes from Google image hosts. Library and playlist operations run in the connected Edge tab using its signed-in session. Account credentials stay in the browser. A playlist addition, like or playback action changes the connected account or tab. Update checks contact GitHub manually or on launch when enabled. Read the [privacy policy](docs/privacy.md), and [the release guide](docs/release.md) for extension permissions and distribution.
 
 ## Build from source
 

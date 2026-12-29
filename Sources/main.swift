@@ -1,7 +1,7 @@
 import AppKit
 
 #if PLAYBACK_TESTS
-MainActor.assumeIsolated { runPlaybackTests() }
+await runPlaybackTests()
 #else
 MainActor.assumeIsolated {
     let app = NSApplication.shared
