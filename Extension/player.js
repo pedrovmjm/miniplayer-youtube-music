@@ -324,9 +324,16 @@ async function syncPlayer() {
       void requestCatalog(command.slice(8));
       return;
     }
-    if (!command || startedAt !== reportedStart || media !== currentMedia()) return;
+    if (!command) return;
     // Report the result right away instead of waiting for the next poll.
     setTimeout(syncPlayer, 150);
+    // Skips are relative, so they still apply when the previous skip has just changed the track.
+    if (command === "previous" || command === "next") {
+      const button = command === "next" ? next : previous;
+      if (button && !button.disabled) button.click();
+      return;
+    }
+    if (startedAt !== reportedStart || media !== currentMedia()) return;
     if (command === "pause") {
       if (playing && !media.paused) media.pause();
       return;
@@ -339,8 +346,6 @@ async function syncPlayer() {
       if (media.paused) await media.play();
       else media.pause();
     }
-    if (command === "previous" && previous && !previous.disabled) previous.click();
-    if (command === "next" && next && !next.disabled) next.click();
     if (media && command.startsWith("seek:")) seek(media, Number(command.slice(5)), current);
     if (media && command.startsWith("volume:")) setVolume(media, Number(command.slice(7)));
     if (media && command === "mute") toggleMute(media);

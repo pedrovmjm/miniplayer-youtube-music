@@ -11,6 +11,7 @@ const profile = await mkdtemp(join(tmpdir(), "miniplayer-edge-test-"));
 // Exercise the actual MV3 worker and content script without a login or audio.
 let navigation = "";
 let command = "";
+let replyDelay = 0;
 let snapshot;
 let slow, closedTab;
 let connectOrigin = "";
@@ -34,7 +35,8 @@ const server = createServer((req, res) => {
       if (report.title !== "C") return res.end("");
       assert.ok(Number.isInteger(report.tab));
       snapshot = report;
-      res.end(navigation ? "navigate:" + report.tab + ":" + navigation : command);
+      const reply = navigation ? "navigate:" + report.tab + ":" + navigation : command;
+      setTimeout(() => res.end(reply), replyDelay);
       navigation = "";
       command = "";
     });
@@ -50,6 +52,7 @@ const server = createServer((req, res) => {
     '<yt-button-shape id="button-shape-like" class="like"><button aria-pressed="false"></button></yt-button-shape>' +
     '</ytmusic-like-button-renderer>' +
     '<button class="shuffle" aria-pressed="false"></button><button class="repeat" repeat-mode="OFF"></button>' +
+    '<button class="next-button"></button>' +
     '</ytmusic-player-bar><ytmusic-player-queue>' +
     '<ytmusic-player-queue-item selected><span class="song-title">Duplicate</span></ytmusic-player-queue-item>' +
     '<ytmusic-playlist-panel-video-wrapper-renderer><div id="primary-renderer">' +
@@ -305,6 +308,16 @@ try {
   await c('document.querySelector(".title").href = "/watch?v=changed"');
   await until(() => snapshot.videoID === "changed");
   assert.deepEqual(snapshot.lyrics, []);
+  await c('document.querySelector(".next-button").onclick = e => e.target.dataset.skips = "1"');
+  replyDelay = 400;
+  command = "next";
+  await c('document.querySelector("video").dispatchEvent(new Event("seeked"))');
+  await until(() => command === "", 3000);
+  // The previous skip lands while this one is still on its way.
+  await c('document.querySelector(".title").href = "/watch?v=skipped"');
+  await until(async () => await c('document.querySelector(".next-button").dataset.skips') === "1", 3000);
+  replyDelay = 0;
+  process.stdout.write("PASS: a skip still applies after the track changed under it.\n");
   await send("pause");
   await until(async () => await c(state) === "Paused");
   await send("pause");

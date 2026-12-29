@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// Three hover controls sit side by side inside the bubble at every diameter.
+func bubbleControlSize(_ diameter: CGFloat) -> CGSize {
+    CGSize(width: min(34, ((diameter - 4) / 3).rounded(.down)), height: min(34, max(24, diameter * 0.4)))
+}
+
 struct PlayerView: View {
     @ObservedObject var player: Player
     @ObservedObject var results: SearchResults
@@ -132,7 +137,7 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             if hovering && prefs.hover {
                 HStack(spacing: 0) { previous; toggle; next }
-                    .font(.system(size: 10)).buttonStyle(.plain).padding(.vertical, 5)
+                    .font(.system(size: max(9, bubbleControlSize(size).width * 0.45))).buttonStyle(.plain)
                     .background(.black.opacity(0.86), in: Capsule()).foregroundStyle(.white)
             }
         }
@@ -163,9 +168,12 @@ struct PlayerView: View {
                             }
                         }
                 }.accessibilityLabel(expanded ? "Return to mini player" : "Expand player")
+                    // The surface tells a click from a drag. The button stays for keyboard and VoiceOver.
+                    .overlay { DragSurface(onClick: { player.setMode(expanded ? .mini : .expanded) }).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 3) {
                     if let track {
                         Text(track.title).font(.headline).lineLimit(expanded ? 2 : 1)
+                            .overlay { DragSurface().accessibilityHidden(true) }
                         Button(track.artist) { results.openArtist(id: track.artistID, title: track.artist) }
                             .disabled(track.artist.isEmpty).lineLimit(1).foregroundStyle(.secondary)
                         if expanded, let album = track.albumTitle, !album.isEmpty {
@@ -182,42 +190,53 @@ struct PlayerView: View {
                 icon("minus", "Collapse to bubble", player.toggleCollapsed).focused($modeFocused)
             }
             timeline
+            // Equal flexible sides keep the transport buttons centered.
             HStack(spacing: 8) {
-                like
-                if expanded { orderButtons }
-                Spacer()
-                previous
-                toggle.background(prefs.accent.opacity(0.23), in: Circle())
-                next
-                Spacer()
-                volume
-            }.font(.system(size: 15, weight: .semibold)).frame(height: 35)
+                HStack(spacing: 8) {
+                    like
+                    if expanded { orderButtons }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    previous
+                    toggle.background(prefs.accent.opacity(0.23), in: Circle())
+                    next
+                }.font(.system(size: 18, weight: .semibold))
+                volume.frame(maxWidth: .infinity, alignment: .trailing)
+            }.font(.system(size: 15, weight: .semibold)).frame(height: 40)
             CatalogView(player: player, results: results, focused: $searchFocused)
             if expanded && results.height == 0 { details }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 18).padding(.vertical, 13)
         .frame(width: player.panelSize.width, height: player.panelSize.height, alignment: .top)
+        // Whatever no control covers moves the window.
+        .background(DragSurface().accessibilityHidden(true))
     }
 
-    private func icon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+    private func icon(_ symbol: String, _ label: String, size: CGSize = CGSize(width: 26, height: 26),
+                      _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).contentTransition(.symbolEffect(.replace))
-                .frame(minWidth: 26, minHeight: 26).contentShape(Rectangle())
+                .frame(minWidth: size.width, minHeight: size.height).contentShape(Rectangle())
         }
             .buttonStyle(PressStyle()).animation(animation, value: symbol)
             .focusable().focusEffectDisabled().accessibilityLabel(label).help(label)
     }
 
+    private func transportSize(_ side: CGFloat) -> CGSize {
+        player.mode == .bubble ? bubbleControlSize(prefs.bubbleSize) : CGSize(width: side, height: side)
+    }
     private var previous: some View {
-        icon("backward.end.fill", "Previous track") { player.send("previous") }.disabled(track?.canPrevious != true)
+        icon("backward.end.fill", "Previous track", size: transportSize(34)) { player.send("previous") }
+            .disabled(track?.canPrevious != true)
     }
     private var next: some View {
-        icon("forward.end.fill", "Next track") { player.send("next") }.disabled(track?.canNext != true)
+        icon("forward.end.fill", "Next track", size: transportSize(34)) { player.send("next") }
+            .disabled(track?.canNext != true)
     }
     private var toggle: some View {
-        icon(playing ? "pause.fill" : "play.fill", playing ? "Pause" : "Play") { player.send("toggle") }
-            .padding(player.mode == .bubble ? 0 : 6).disabled(track?.canToggle != true)
+        icon(playing ? "pause.fill" : "play.fill", playing ? "Pause" : "Play", size: transportSize(40)) { player.send("toggle") }
+            .disabled(track?.canToggle != true)
     }
     private var like: some View {
         let liked = track?.liked == true

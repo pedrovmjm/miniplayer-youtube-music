@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 @MainActor
 func runPlaybackTests() async {
@@ -95,6 +95,31 @@ func runPlaybackTests() async {
     precondition(bridge.handle(short, body: Data(), player: player) == ("wait", "3"), "Wake delivered twice")
     precondition(bridge.handle(wait, body: Data(), player: player) == ("wait", "20"), "Older extensions need the long wait")
     precondition(bridge.handle("POST /wait" + host, body: Data(), player: player).status == "403 Forbidden")
+    // Two quick clicks skip two tracks, even though the first one changes the track.
+    player.send("next")
+    player.send("next")
+    precondition(report(3, 300, true, video: "replacement") == "next")
+    precondition(report(3, 300, true, video: "skipped") == "next", "Second skip was dropped")
+    precondition(report(3, 300, true, video: "replacement").isEmpty)
+    player.send("toggle")
+    precondition(player.track?.playing == false, "Play/Pause waited for Edge")
+    precondition(report(3, 300, true, video: "replacement") == "toggle")
+    precondition(player.track?.playing == false, "Stale report undid the click")
+    report(3, 300, false, video: "replacement")
+    report(3, 300, true, video: "replacement")
+    precondition(player.track?.playing == true, "Kept overriding after Edge confirmed")
+    player.send("toggle")
+    player.send("toggle")
+    player.send("toggle")
+    for _ in 1...3 { precondition(report(3, 300, true, video: "replacement") == "toggle") }
+    precondition(player.track?.playing == false)
+    try? await Task.sleep(for: .seconds(3.1))
+    report(3, 300, true, video: "replacement")
+    precondition(player.track?.playing == true, "Unconfirmed Play/Pause did not revert")
+    for diameter in stride(from: CGFloat(54), through: 112, by: 2) {
+        let button = bubbleControlSize(diameter)
+        precondition(button.width * 3 <= diameter && button.height <= diameter, "Hover controls are cut off")
+    }
     report(3, 0, false)
     report(1, 0, false)
     let paused = player.track!
@@ -105,6 +130,28 @@ func runPlaybackTests() async {
     player.setMode(.bubble)
     player.setMode(.expanded)
     precondition(player.query == "test" && player.panelSize == expandedPanelSize)
+    for mode in [PlayerMode.mini, .expanded] {
+        player.setMode(mode)
+        let size = player.panelSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: PlayerView(player: player, results: player.results))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try? await Task.sleep(for: .milliseconds(200))
+        // Points are measured from the top left of the panel.
+        func drags(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            host.hitTest(NSPoint(x: x, y: size.height - y)) is DragSurface.DragView
+        }
+        let art: CGFloat = mode == .mini ? 56 : 96
+        precondition(drags(18 + art / 2, 13 + art / 2), "Artwork does not drag")
+        precondition(stride(from: 13, to: 13 + art, by: 1).contains { drags(18 + art + 14, $0) }, "Title does not drag")
+        precondition(drags(8, size.height / 2) && drags(size.width / 2, size.height - 5), "Empty space does not drag")
+        precondition(!drags(size.width - 31, 13 + art / 2), "Collapse button became a drag handle")
+        window.close()
+    }
+    player.setMode(.expanded)
     let idle = Player(bridge: bridge)
     precondition(!idle.navigate(home), "First launch must allow opening Edge")
     let empty = Data(#"{"tab":4,"title":""}"#.utf8)
@@ -155,6 +202,8 @@ func runPlaybackTests() async {
     await runUpdateTests(scratch: scratch, pairing: pairing)
     print("PASS: local signed bundle, wrong release, missing download and modified package")
     print("PASS: pairing, revocation, protocol rejection and version checks")
+    print("PASS: consecutive skips, immediate Play/Pause and hover controls that fit the bubble")
+    print("PASS: mini and expanded drag by artwork, title and empty space")
     print("PASS: seek, volume, progress, lyrics, stale likes and mode changes")
     print("PASS: Home and Search reuse the connected tab with and without a track")
     print("PASS: slowed tabs stay connected, closed tabs leave and missed wakes are kept")
